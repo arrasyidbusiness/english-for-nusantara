@@ -3360,8 +3360,19 @@
         const PAKET_KLIEN = {
             'PRO-1-BULAN': { label: 'Paket 1 Bulan', days: 30 },
             'PRO-1-TAHUN': { label: 'Paket 1 Tahun', days: 365 },
-            'PRO-2-TAHUN': { label: 'Paket 2 Tahun', days: 730 }
+            'PRO-2-TAHUN': { label: 'Paket 2 Tahun', days: 730 },
+            'UNLIMITED': { label: 'Token Unlimited', days: 36500 }
         };
+        function labelPaket(plan) {
+            if (plan === 'UNLIMITED') return 'Token Unlimited';
+            return (PAKET_KLIEN[plan] && PAKET_KLIEN[plan].label) || plan || '-';
+        }
+        function sisaTeksLisensi(rec) {
+            const sisa = sisaHariLisensi(rec && rec.expiresAt);
+            if (sisa === null) return '-';
+            if (sisa > 30000 || rec.plan === 'UNLIMITED') return 'Unlimited';
+            return sisa >= 0 ? `${sisa} hari` : 'Habis';
+        }
         let lisensiPaket = null;
         let lisensiBayar = '';
 
@@ -3388,24 +3399,50 @@
                 b.id = 'lisensi-badge';
                 b.type = 'button';
                 b.title = 'Klik untuk memeriksa status lisensi terbaru';
-                b.onclick = () => { pullTeacherFromCloud(state.auth.teacherKey).then(() => { if (!lisensiCek()) renderTeacherPortal(); lisensiBadgeUpdate(); showToast('Status lisensi diperbarui.'); }); };
+                b.onclick = () => lisensiBuka();
                 b.className = 'fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer';
                 document.body.appendChild(b);
             }
             const sisa = sisaHariLisensi(rec.expiresAt);
             const aktif = sisa !== null && sisa >= 0;
             b.className = `fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer ${aktif ? (sisa <= 14 ? 'bg-amber-400 text-amber-950' : 'bg-emerald-600 text-white') : 'bg-rose-600 text-white'}`;
-            b.textContent = aktif ? `🔑 Lisensi: ${sisa} hari lagi (s.d. ${rec.expiresAt})` : '🔑 Lisensi habis';
+            b.textContent = aktif ? `🔑 ${labelPaket(rec.plan)}: ${sisaTeksLisensi(rec)} • klik untuk detail` : '🔑 Lisensi habis • klik untuk perpanjang';
         }
 
+        // Dipanggil di awal renderTeacherPortal: true = layar perpanjangan (wajib) sedang menutup portal
         function lisensiCek() {
             const rec = lisensiRecord();
             const habis = !!(rec && rec.expiresAt && rec.expiresAt < hariIni());
-            if (habis) { lisensiTampil(rec); lisensiBadgeUpdate(); return true; }
             const ov = document.getElementById('lisensi-overlay');
-            if (ov) ov.remove();
+            if (habis) { lisensiTampil(rec, 'habis'); lisensiBadgeUpdate(); return true; }
+            if (ov && ov.dataset.mode === 'habis') ov.remove();
             lisensiBadgeUpdate();
             return false;
+        }
+
+        // Setelah data guru diperbarui dari server: segarkan panel yang terbuka
+        function lisensiSinkron() {
+            const rec = lisensiRecord();
+            const ov = document.getElementById('lisensi-overlay');
+            const wasHabis = !!(ov && ov.dataset.mode === 'habis');
+            const habis = lisensiCek();
+            if (wasHabis && !habis) { renderTeacherPortal(); return; }
+            if (ov && !habis && rec && ov.dataset.sig !== (rec.plan + '|' + rec.expiresAt)) lisensiTampil(rec, ov.dataset.mode);
+        }
+
+        function lisensiBuka() {
+            pullTeacherFromCloud(state.auth.teacherKey).then(() => {
+                const rec = lisensiRecord();
+                if (!rec) return;
+                const habis = !!(rec.expiresAt && rec.expiresAt < hariIni());
+                lisensiTampil(rec, habis ? 'habis' : 'info');
+                lisensiBadgeUpdate();
+            }).catch(() => showToast('Tidak bisa menghubungi server.'));
+        }
+
+        function lisensiTutup() {
+            const ov = document.getElementById('lisensi-overlay');
+            if (ov && ov.dataset.mode === 'info') ov.remove();
         }
 
         function gasAksi(payload) {
@@ -3413,7 +3450,8 @@
             return fetch(getGasUrl(), { method: 'POST', body: JSON.stringify(payload) }).then(r => r.json());
         }
 
-        function lisensiTampil(rec) {
+        function lisensiTampil(rec, mode) {
+            mode = mode || 'habis';
             let ov = document.getElementById('lisensi-overlay');
             if (!ov) {
                 ov = document.createElement('div');
@@ -3421,35 +3459,58 @@
                 ov.className = 'fixed inset-0 z-[300] bg-slate-900/80 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 flex items-start justify-center';
                 document.body.appendChild(ov);
             }
-            ov.innerHTML = `<div id="lisensi-body" class="bg-white rounded-3xl w-full max-w-xl p-5 sm:p-7 space-y-4 text-xs text-slate-800 shadow-2xl"></div>`;
+            ov.dataset.mode = mode;
+            ov.dataset.sig = rec ? (rec.plan + '|' + rec.expiresAt) : '';
+            ov.innerHTML = `<div id="lisensi-body" class="bg-white rounded-3xl w-full max-w-2xl p-5 sm:p-7 space-y-4 text-xs text-slate-800 shadow-2xl"></div>`;
             if (!lisensiPaket) {
-                gasAksi({ action: 'getPrices' }).then(j => { if (j.status === 'ok') { lisensiPaket = j.paket; lisensiBayar = j.paymentInfo || ''; lisensiIsi(rec); } }).catch(() => {});
+                gasAksi({ action: 'getPrices' }).then(j => { if (j.status === 'ok') { lisensiPaket = j.paket; lisensiBayar = j.paymentInfo || ''; lisensiIsi(lisensiRecord()); } }).catch(() => {});
             }
             lisensiIsi(rec);
         }
 
         function lisensiIsi(rec) {
             const box = document.getElementById('lisensi-body');
-            if (!box) return;
+            const ov = document.getElementById('lisensi-overlay');
+            if (!box || !ov) return;
+            const mode = ov.dataset.mode || 'habis';
             const email = state.auth.teacherKey;
             const kodeTersimpan = localStorage.getItem('efn_order_' + email) || '';
-            const paketHtml = lisensiPaket ? Object.keys(PAKET_KLIEN).map(k => {
+            const sedangUnlimited = !!(rec && rec.plan === 'UNLIMITED');
+            const sisaNum = sisaHariLisensi(rec && rec.expiresAt);
+            const paketHtml = lisensiPaket ? Object.keys(PAKET_KLIEN).filter(k => lisensiPaket[k]).map(k => {
                 const p = lisensiPaket[k];
-                return `<button type="button" onclick="lisensiPesan('${k}')" class="text-left bg-gradient-to-br from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 text-white rounded-2xl p-3.5 shadow cursor-pointer">
-                    <span class="block font-black text-sm">${p.label}</span>
-                    <span class="block text-[11px] opacity-90">${p.days} hari akses</span>
+                const unl = k === 'UNLIMITED';
+                const nonaktif = sedangUnlimited && unl;
+                const cls = unl ? 'bg-gradient-to-br from-amber-400 via-orange-500 to-pink-600 text-white' : 'bg-gradient-to-br from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 text-white';
+                const label = unl && !sedangUnlimited ? '⭐ Upgrade ke ' + p.label : p.label;
+                return `<button type="button" onclick="lisensiPesan('${k}')" ${nonaktif ? 'disabled' : ''} class="text-left ${cls} rounded-2xl p-3.5 shadow transition ${nonaktif ? 'opacity-60 cursor-default' : 'hover:-translate-y-0.5 cursor-pointer'}">
+                    <span class="block font-black text-sm">${label}</span>
+                    <span class="block text-[11px] opacity-90">${unl ? 'Tanpa batas waktu' : p.days + ' hari akses'}</span>
                     <span class="block font-black text-base mt-1">Rp ${Number(p.harga).toLocaleString('id-ID')}</span></button>`;
             }).join('') : '<p class="text-slate-500">Memuat daftar paket...</p>';
+            const statusBox = rec ? `
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 grid grid-cols-3 gap-2 text-center">
+                    <div><p class="text-[10px] font-bold text-slate-500">Paket saat ini</p><p class="font-black text-navy">${labelPaket(rec.plan)}</p></div>
+                    <div><p class="text-[10px] font-bold text-slate-500">Berakhir</p><p class="font-black text-navy">${rec.plan === 'UNLIMITED' ? 'Tidak terbatas' : (rec.expiresAt || '-')}</p></div>
+                    <div><p class="text-[10px] font-bold text-slate-500">Sisa masa aktif</p><p class="font-black ${sisaNum !== null && sisaNum >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${sisaTeksLisensi(rec)}</p></div>
+                </div>` : '';
+            const judul = mode === 'habis'
+                ? `<div><p class="text-[10px] font-black uppercase tracking-wider text-rose-600">Lisensi berakhir</p>
+                    <h3 class="font-display font-black text-lg text-navy">Masa aktif Anda sudah habis</h3>
+                    <p class="text-[11px] text-slate-600">Perpanjang untuk kembali mengelola kelas.</p></div>`
+                : `<div><p class="text-[10px] font-black uppercase tracking-wider text-indigo-600">Lisensi saya</p>
+                    <h3 class="font-display font-black text-lg text-navy">Status & Upgrade Token</h3>
+                    <p class="text-[11px] text-slate-600">Pilih paket untuk memperpanjang atau upgrade. Setelah pembayaran dikonfirmasi admin, lisensi diperbarui otomatis.</p></div>`;
             box.innerHTML = `
                 <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p class="text-[10px] font-black uppercase tracking-wider text-rose-600">Lisensi berakhir</p>
-                        <h3 class="font-display font-black text-lg text-navy">Masa aktif Anda sudah habis</h3>
-                        <p class="text-[11px] text-slate-600">Berakhir pada ${rec && rec.expiresAt ? rec.expiresAt : '-'}. Perpanjang untuk kembali mengelola kelas.</p>
-                    </div>
-                    <button type="button" onclick="logout()" class="shrink-0 bg-slate-100 hover:bg-slate-200 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">Keluar</button>
+                    ${judul}
+                    ${mode === 'info'
+                        ? '<button type="button" onclick="lisensiTutup()" class="shrink-0 bg-slate-100 hover:bg-slate-200 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">Tutup</button>'
+                        : '<button type="button" onclick="logout()" class="shrink-0 bg-slate-100 hover:bg-slate-200 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">Keluar</button>'}
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">${paketHtml}</div>
+                ${statusBox}
+                <p class="font-extrabold text-navy">${mode === 'info' ? 'Pilih paket untuk perpanjang atau upgrade' : 'Pilih paket perpanjangan'}</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">${paketHtml}</div>
                 <div id="lisensi-pesanan" class="${kodeTersimpan ? '' : 'hidden'} bg-amber-50 border border-amber-200 rounded-2xl p-3.5 space-y-2">
                     <p class="font-black text-amber-900">Pesanan Anda: <span class="font-mono">${kodeTersimpan}</span></p>
                     <p class="text-[11px] text-amber-900 whitespace-pre-line">${lisensiBayar ? escEd(lisensiBayar) : 'Transfer sesuai nominal pesanan ke rekening yang diberikan admin, lalu tekan Cek Pembayaran.'}</p>
@@ -3457,13 +3518,13 @@
                         <button type="button" onclick="lisensiCekBayar()" class="bg-white border border-amber-300 hover:bg-amber-100 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">🔄 Cek Pembayaran</button>
                     </div>
                 </div>
-                <div class="space-y-1.5">
-                    <label class="block font-extrabold text-navy">Sudah punya kode aktivasi?</label>
-                    <div class="flex flex-wrap gap-2">
+                <details class="space-y-1.5">
+                    <summary class="font-extrabold text-navy cursor-pointer">Punya kode aktivasi manual?</summary>
+                    <div class="flex flex-wrap gap-2 mt-2">
                         <input id="lisensi-kode" type="text" placeholder="EFN-XXXXXXXX" class="flex-1 min-w-[10rem] border border-slate-300 rounded-xl px-3 py-2 font-mono uppercase">
                         <button type="button" onclick="lisensiAktifkan(document.getElementById('lisensi-kode').value)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-4 py-2 rounded-xl cursor-pointer">Aktifkan</button>
                     </div>
-                </div>`;
+                </details>`;
         }
 
         function lisensiPesan(paket) {
@@ -3486,7 +3547,8 @@
                 if (j.order.status === 'SELESAI' || j.order.status === 'LUNAS') {
                     localStorage.removeItem('efn_order_' + email);
                     pullTeacherFromCloud(email).then(() => {
-                        if (!lisensiCek()) { renderTeacherPortal(); showToast('Pembayaran dikonfirmasi. Lisensi Anda sudah aktif.'); }
+                        const habisSekarang = lisensiCek();
+                        if (!habisSekarang) { lisensiSinkron(); showToast('Pembayaran dikonfirmasi. Lisensi Anda sudah diperbarui.'); }
                         else { lisensiIsi(lisensiRecord()); showToast('Lisensi belum berubah. Coba beberapa saat lagi.'); }
                     });
                 } else {
@@ -6047,7 +6109,7 @@
                     const demo = normalizeStr(t.email) === 'guru.demo@smp.belajar.id';
                     return `<tr>
                         <td><div class="font-bold">${escEd(t.nama || '-')}</div><div class="text-[10px] text-slate-500">${escEd(t.email)}</div></td>
-                        <td class="text-[11px]">${escEd(t.plan || '-')}</td>
+                        <td class="text-[11px]">${escEd(labelPaket(t.plan))}</td>
                         <td class="text-center font-mono text-[11px]">${t.expiresAt || '-'}</td>
                         <td class="text-center font-bold">${sisa === null ? '-' : (sisa >= 0 ? sisa + ' hari' : 'Habis')}</td>
                         <td class="text-center"><span class="text-[10px] font-black px-2 py-0.5 rounded-full ${aktif ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${aktif ? 'Aktif' : 'Habis'}</span></td>
@@ -7115,9 +7177,8 @@
                 ensureNotifLoaded();
                 const before = studentDataSignature(getActiveSpace());
                 const snapBefore = teacherSnapshot(getActiveSpace());
-                const overlaySebelum = !!document.getElementById('lisensi-overlay');
                 await pullTeacherFromCloud(state.auth.teacherKey);
-                if (overlaySebelum && !lisensiCek()) renderTeacherPortal();
+                lisensiSinkron();
                 lisensiBadgeUpdate();
                 const changed = before !== studentDataSignature(getActiveSpace());
                 if (changed) pushNotifs(diffTeacherSnapshots(snapBefore, teacherSnapshot(getActiveSpace())));

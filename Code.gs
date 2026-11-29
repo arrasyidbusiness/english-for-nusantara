@@ -686,7 +686,9 @@ function bersihkanUntukSiswa_(space) {
 const PAKET_DEFAULT_ = {
   'PRO-1-BULAN': { label: 'Paket 1 Bulan', days: 30, harga: 25000 },
   'PRO-1-TAHUN': { label: 'Paket 1 Tahun', days: 365, harga: 250000 },
-  'PRO-2-TAHUN': { label: 'Paket 2 Tahun', days: 730, harga: 450000 }
+  'PRO-2-TAHUN': { label: 'Paket 2 Tahun', days: 730, harga: 450000 },
+  // Token Unlimited: masa aktif ~100 tahun (praktis tanpa batas). Harga contoh, ubah lewat menu Pesanan & Harga.
+  'UNLIMITED': { label: 'Token Unlimited', days: 36500, harga: 1000000 }
 };
 
 function adminOk_(body) {
@@ -763,7 +765,8 @@ function terapkanLisensi_(root, reg, email, plan, days) {
     const dasar = t.expiresAt && t.expiresAt > tanggalISO_(hariIni) ? new Date(t.expiresAt + 'T00:00:00+07:00') : hariIni;
     dasar.setDate(dasar.getDate() + Number(days || 0));
     t.expiresAt = tanggalISO_(dasar);
-    t.plan = plan;
+    // Paket Unlimited tidak turun menjadi paket lebih pendek
+    t.plan = (t.plan === 'UNLIMITED') ? 'UNLIMITED' : plan;
     t.status = 'ACTIVE';
   });
 }
