@@ -81,7 +81,9 @@
             transform: translate(-50%, -50%);
             display: none;
         }
-    </style>
+            .efn-topbar { scrollbar-width: none; -ms-overflow-style: none; }
+        .efn-topbar::-webkit-scrollbar { display: none; }
+</style>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
     <!-- Titik Laser Virtual Proyektor -->
@@ -90,23 +92,23 @@
     <!-- ===================================================================== -->
     <!-- TOP STICKY NAVIGATION & COMPACT SINGLE-LINE UNIT HEADER               -->
     <!-- ===================================================================== -->
-    <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+    <header class="efn-topbar-wrap sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+        <div class="efn-topbar w-full px-2 sm:px-4 py-2 flex flex-nowrap items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
             <!-- Kiri: Brand, Pemilih Jenjang Kelas, Dropdown Chapter & Navigasi Peta -->
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-nowrap items-center gap-2 min-w-0 shrink">
                 <button type="button" onclick="efnBackToDashboard()" title="Kembali ke dashboard portal"
-                    class="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-navy font-extrabold text-xs transition cursor-pointer">🏠 Dashboard</button>
+                    class="shrink-0 px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-navy font-extrabold text-xs transition cursor-pointer" title="Dashboard"><span>🏠</span> <span class="hidden lg:inline">Dashboard</span></button>
                 <button type="button" onclick="efnBackToRoadmap()"
-                    class="flex items-center gap-2 text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 transition cursor-pointer">
+                    class="shrink-0 flex items-center gap-2 text-left px-2 py-1.5 rounded-xl hover:bg-slate-100 transition cursor-pointer">
                     <span class="w-8 h-8 rounded-xl bg-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-sm">EFN</span>
-                    <div class="hidden md:block leading-tight">
+                    <div class="hidden 2xl:block leading-tight">
                         <div class="font-black text-slate-900 text-xs">English for Nusantara</div>
                         <div class="text-[10px] font-semibold text-slate-500">Kurikulum Merdeka SMP/MTs</div>
                     </div>
                 </button>
 
                 <!-- Pemilih Jenjang Kelas VII / VIII / IX -->
-                <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                <div class="shrink-0 inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
                     <button type="button" id="efn-grade-btn-7" onclick="efnSelectGrade(7)"
                         class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer">Kelas VII</button>
                     <button type="button" id="efn-grade-btn-8" onclick="efnSelectGrade(8)"
@@ -118,46 +120,46 @@
                 <!-- Dropdown Pemilih Chapter -->
                 <select id="efn-chapter-select" onchange="efnSelectChapter(Number(this.value))"
                     aria-label="Pilih Chapter"
-                    class="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 font-extrabold text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[210px] sm:max-w-[290px] cursor-pointer">
+                    class="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 font-extrabold text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[150px] lg:max-w-[200px] xl:max-w-[260px] min-w-0 shrink cursor-pointer">
                 </select>
 
                 <!-- Tombol Kembali ke Peta & Lencana Pertemuan (Muncul saat sesi kelas aktif) -->
-                <div id="efn-nav-meeting-controls" class="hidden items-center gap-1.5">
+                <div id="efn-nav-meeting-controls" class="hidden shrink-0 items-center gap-1.5">
                     <button type="button" onclick="efnBackToRoadmap()"
                         class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs transition cursor-pointer">
                         ← Peta
                     </button>
                     <span id="efn-nav-meeting-badge"
-                        class="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 font-extrabold text-xs whitespace-nowrap">
+                        class="px-2 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 font-extrabold text-xs whitespace-nowrap">
                         Ch 1 • Pertemuan 1/4
                     </span>
                 </div>
             </div>
 
             <!-- Kanan: Alat Proyektor & Kamus Istilah -->
-            <div class="flex items-center gap-1.5">
+            <div class="shrink-0 flex flex-nowrap items-center gap-1.5">
                 <button type="button" id="efn-laser-btn" onclick="efnToggleLaserPointer()"
                     class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer"
                     title="Penunjuk Laser Proyektor (Tekan L)">
                     <span>🔴</span>
-                    <span class="hidden xl:inline">Laser</span>
+                    <span class="hidden 2xl:inline">Laser</span>
                 </button>
                 <button type="button" onclick="efnOpenStudentSpinner()"
                     class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs transition cursor-pointer"
                     title="Acak Nomor Absen Siswa">
                     <span>🎲</span>
-                    <span class="hidden xl:inline">Acak Siswa</span>
+                    <span class="hidden 2xl:inline">Acak Siswa</span>
                 </button>
                 <button type="button" id="efn-fullscreen-btn" onclick="efnTogglePresentationFullscreen()"
                     class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition cursor-pointer"
                     title="Mode Layar Penuh Proyektor">
                     <span>🖥️</span>
-                    <span class="hidden lg:inline">Layar Penuh</span>
+                    <span class="hidden xl:inline">Layar Penuh</span>
                 </button>
                 <button type="button" onclick="efnOpenGlossaryIndex()"
                     class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition cursor-pointer">
                     <span>📖</span>
-                    <span class="hidden sm:inline">Kamus</span>
+                    <span class="hidden xl:inline">Kamus</span>
                 </button>
                 
             </div>
