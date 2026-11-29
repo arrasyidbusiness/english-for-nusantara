@@ -701,6 +701,7 @@ function getRegistry_(root) {
   if (!r.classIndex) r.classIndex = {};
   if (!r.orders) r.orders = [];
   if (!r.prices) r.prices = {};
+  if (!r.deleted) r.deleted = {};
   return r;
 }
 
@@ -731,6 +732,42 @@ function jagaLisensi_(incoming, saved) {
   return out;
 }
 
+function teacherFile_(email) {
+  return 'teacher_' + String(email).toLowerCase().replace(/[^a-z0-9]/g, '_') + '.json';
+}
+
+function sudahDihapus_(reg, email) {
+  return !!(reg.deleted && reg.deleted[String(email).toLowerCase()]);
+}
+
+// Ubah rekam guru di registry dan berkas cadangannya sekaligus. fn menerima objek guru dan mengubahnya.
+function ubahRekamGuru_(root, reg, email, fn) {
+  const key = String(email).toLowerCase();
+  const file = teacherFile_(key);
+  const saved = readJsonFile(root, file, null);
+  let teacher = reg.teachers.filter(function (t) { return String(t.email).toLowerCase() === key; })[0];
+  if (!teacher && saved && saved.teacherRecord) teacher = Object.assign({}, saved.teacherRecord);
+  if (!teacher) return null;
+  teacher = Object.assign({}, teacher, { email: key });
+  fn(teacher);
+  const idx = reg.teachers.findIndex(function (t) { return String(t.email).toLowerCase() === key; });
+  if (idx >= 0) reg.teachers[idx] = teacher; else reg.teachers.push(teacher);
+  if (saved) { saved.teacherRecord = teacher; writeJsonFile(root, file, saved); }
+  return teacher;
+}
+
+// Perpanjang lisensi dari tanggal berakhir yang masih berlaku (atau dari hari ini bila sudah habis)
+function terapkanLisensi_(root, reg, email, plan, days) {
+  return ubahRekamGuru_(root, reg, email, function (t) {
+    const hariIni = new Date();
+    const dasar = t.expiresAt && t.expiresAt > tanggalISO_(hariIni) ? new Date(t.expiresAt + 'T00:00:00+07:00') : hariIni;
+    dasar.setDate(dasar.getDate() + Number(days || 0));
+    t.expiresAt = tanggalISO_(dasar);
+    t.plan = plan;
+    t.status = 'ACTIVE';
+  });
+}
+
 function lisensiAksi_(action, body, root) {
   const reg = getRegistry_(root);
 
@@ -740,6 +777,7 @@ function lisensiAksi_(action, body, root) {
 
   if (action === 'createOrder') {
     const email = String(body.email || '').trim().toLowerCase();
+    if (sudahDihapus_(reg, email)) return { status: 'error', message: 'Akun ini telah dihapus' };
     const paket = hargaPaket_(reg)[String(body.plan || '')];
     if (!email || !paket) return { status: 'error', message: 'Paket atau email tidak valid' };
     const order = { code: kodeAcak_('ORD'), email: email, plan: body.plan, days: paket.days, amount: paket.harga, status: 'MENUNGGU', tokenCode: '', createdAt: new Date().toISOString() };
@@ -753,47 +791,97 @@ function lisensiAksi_(action, body, root) {
     const code = String(body.code || '').trim().toUpperCase();
     const order = reg.orders.filter(function (o) { return o.code === code && o.email === email; })[0];
     if (!order) return { status: 'error', message: 'Pesanan tidak ditemukan' };
-    return { status: 'ok', order: { code: order.code, plan: order.plan, amount: order.amount, status: order.status, tokenCode: order.status === 'LUNAS' ? order.tokenCode : '' } };
+    const siap = order.status === 'SELESAI' || order.status === 'LUNAS';
+    return { status: 'ok', order: { code: order.code, plan: order.plan, amount: order.amount, status: order.status, tokenCode: siap ? order.tokenCode : '' } };
   }
 
+  // Admin mengonfirmasi pembayaran: lisensi guru diperpanjang OTOMATIS di server
   if (action === 'confirmOrder') {
     if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
     const code = String(body.code || '').trim().toUpperCase();
     const order = reg.orders.filter(function (o) { return o.code === code; })[0];
     if (!order) return { status: 'error', message: 'Pesanan tidak ditemukan' };
     if (order.status !== 'MENUNGGU') return { status: 'error', message: 'Pesanan sudah diproses' };
-    const token = { code: kodeAcak_('EFN'), plan: order.plan, days: order.days, usedBy: '', orderCode: order.code };
+    if (sudahDihapus_(reg, order.email)) return { status: 'error', message: 'Akun guru sudah dihapus' };
+    const token = { code: kodeAcak_('EFN'), plan: order.plan, days: order.days, usedBy: order.email, orderCode: order.code };
     reg.tokens.push(token);
-    order.status = 'LUNAS';
+    const guru = terapkanLisensi_(root, reg, order.email, order.plan, order.days);
+    if (!guru) return { status: 'error', message: 'Akun guru tidak ditemukan. Minta guru sinkron dahulu.' };
+    order.status = 'SELESAI';
     order.tokenCode = token.code;
+    order.diprosesAt = new Date().toISOString();
     writeJsonFile(root, 'master_registry.json', reg);
-    return { status: 'ok', order: order };
+    return { status: 'ok', order: order, teacherRecord: guru };
   }
 
+  // Kode aktivasi manual (cadangan)
   if (action === 'redeemToken') {
     const email = String(body.email || '').trim().toLowerCase();
     const code = String(body.code || '').trim().toUpperCase();
     const token = reg.tokens.filter(function (t) { return String(t.code).toUpperCase() === code && !t.usedBy; })[0];
     if (!token) return { status: 'error', message: 'Kode tidak valid atau sudah dipakai' };
-    const file = 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json';
-    const saved = readJsonFile(root, file, null);
-    let teacher = reg.teachers.filter(function (t) { return String(t.email).toLowerCase() === email; })[0];
-    if (!teacher && saved && saved.teacherRecord) teacher = Object.assign({}, saved.teacherRecord);
-    if (!teacher) return { status: 'error', message: 'Akun guru tidak ditemukan. Sinkronkan data dari perangkat guru dahulu.' };
-    const today = new Date();
-    const dasar = teacher.expiresAt && teacher.expiresAt > tanggalISO_(today) ? new Date(teacher.expiresAt + 'T00:00:00+07:00') : today;
-    dasar.setDate(dasar.getDate() + Number(token.days || 30));
-    teacher.expiresAt = tanggalISO_(dasar);
-    teacher.plan = token.plan;
-    teacher.status = 'ACTIVE';
+    if (sudahDihapus_(reg, email)) return { status: 'error', message: 'Akun ini telah dihapus' };
+    const guru = terapkanLisensi_(root, reg, email, token.plan, token.days);
+    if (!guru) return { status: 'error', message: 'Akun guru tidak ditemukan. Sinkronkan data dari perangkat guru dahulu.' };
     token.usedBy = email;
-    const order = token.orderCode ? reg.orders.filter(function (o) { return o.code === token.orderCode; })[0] : null;
-    if (order) order.status = 'SELESAI';
-    const idx = reg.teachers.findIndex(function (t) { return String(t.email).toLowerCase() === email; });
-    if (idx >= 0) reg.teachers[idx] = teacher; else reg.teachers.push(teacher);
+    if (token.orderCode) reg.orders.filter(function (o) { return o.code === token.orderCode; }).forEach(function (o) { o.status = 'SELESAI'; });
     writeJsonFile(root, 'master_registry.json', reg);
-    if (saved) { saved.teacherRecord = teacher; writeJsonFile(root, file, saved); }
-    return { status: 'ok', teacherRecord: teacher };
+    return { status: 'ok', teacherRecord: guru };
+  }
+
+  // Admin mengatur lisensi guru secara manual: tambah paket, atau tetapkan tanggal berakhir
+  if (action === 'setLisensi') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    const email = String(body.email || '').trim().toLowerCase();
+    if (sudahDihapus_(reg, email)) return { status: 'error', message: 'Akun ini telah dihapus' };
+    let guru = null;
+    if (body.mode === 'tambah') {
+      const paket = hargaPaket_(reg)[String(body.plan || '')];
+      if (!paket) return { status: 'error', message: 'Paket tidak valid' };
+      guru = terapkanLisensi_(root, reg, email, body.plan, paket.days);
+    } else if (body.mode === 'tanggal') {
+      const tgl = String(body.expiresAt || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) return { status: 'error', message: 'Format tanggal harus YYYY-MM-DD' };
+      guru = ubahRekamGuru_(root, reg, email, function (t) { t.expiresAt = tgl; t.plan = t.plan || 'MANUAL'; t.status = 'ACTIVE'; });
+    } else {
+      return { status: 'error', message: 'Mode tidak dikenal' };
+    }
+    if (!guru) return { status: 'error', message: 'Akun guru tidak ditemukan' };
+    writeJsonFile(root, 'master_registry.json', reg);
+    return { status: 'ok', teacherRecord: guru };
+  }
+
+  // Admin menghapus akun guru: data, berkas cadangan, pesanan, token, dan rekap ikut dihapus
+  if (action === 'deleteTeacher') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!email) return { status: 'error', message: 'Email kosong' };
+    const rekam = reg.teachers.filter(function (t) { return String(t.email).toLowerCase() === email; })[0];
+    const namaGuru = rekam && rekam.nama ? rekam.nama : '';
+    reg.deleted = reg.deleted || {};
+    reg.deleted[email] = new Date().toISOString();
+    reg.teachers = reg.teachers.filter(function (t) { return String(t.email).toLowerCase() !== email; });
+    reg.orders = reg.orders.filter(function (o) { return o.email !== email; });
+    reg.tokens = reg.tokens.filter(function (t) { return t.usedBy !== email; });
+    Object.keys(reg.classIndex || {}).forEach(function (c) { if (reg.classIndex[c] === email) delete reg.classIndex[c]; });
+    writeJsonFile(root, 'master_registry.json', reg);
+    // Berkas cadangan guru dipindah ke Sampah Drive
+    const files = root.getFilesByName(teacherFile_(email));
+    while (files.hasNext()) files.next().setTrashed(true);
+    // Sheet: tab rekap guru dihapus dan tab data diperbarui tanpa guru tersebut
+    try {
+      const ss = getTargetSpreadsheet(root);
+      if (namaGuru) {
+        const nama1 = 'Nilai_' + String(namaGuru).replace(/[\[\]\*\?:\/\\]/g, ' ').substring(0, 90);
+        const nama2 = 'Nilai_' + Array.from(String(namaGuru)).map(function (ch) { return '[]*?:/\\'.indexOf(ch) >= 0 ? ' ' : ch; }).join('').trim().slice(0, 60);
+        [nama1, nama2].forEach(function (n) {
+          const sh = ss.getSheetByName(n);
+          if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
+        });
+      }
+      syncToGoogleSheets(root, reg, loadAllTeacherSpacesMap(root));
+    } catch (e) { console.error('Bersihkan sheet gagal: ' + e); }
+    return { status: 'ok' };
   }
 
   if (action === 'setPrices') {
@@ -815,10 +903,10 @@ function lisensiAksi_(action, body, root) {
   if (action === 'setPermissions') {
     if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
     const email = String(body.email || '').trim().toLowerCase();
-    const file = 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json';
+    const file = teacherFile_(email);
     const saved = readJsonFile(root, file, null);
     if (!saved) return { status: 'error', message: 'Guru belum pernah sinkron ke cloud' };
-    const grades = (body.editGrades || []).filter(function (g) { return ['VII', 'VIII', 'IX'].indexOf(g) >= 0; });
+    const grades = (body.editGrades || []).filter(function (x) { return ['VII', 'VIII', 'IX'].indexOf(x) >= 0; });
     saved.permissions = { editGrades: grades };
     writeJsonFile(root, file, saved);
     return { status: 'ok', editGrades: grades };
@@ -827,7 +915,7 @@ function lisensiAksi_(action, body, root) {
   if (action === 'adminGetSpace') {
     if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
     const email = String(body.email || '').trim().toLowerCase();
-    const saved = readJsonFile(root, 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json', null);
+    const saved = readJsonFile(root, teacherFile_(email), null);
     if (!saved) return { status: 'error', message: 'Guru belum pernah sinkron ke cloud' };
     return { status: 'ok', interaktifEdits: (saved.teacherSpace && saved.teacherSpace.interaktifEdits) || {}, editGrades: (saved.permissions && saved.permissions.editGrades) || [] };
   }
@@ -835,7 +923,7 @@ function lisensiAksi_(action, body, root) {
   if (action === 'adminSaveEdits') {
     if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
     const email = String(body.email || '').trim().toLowerCase();
-    const file = 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json';
+    const file = teacherFile_(email);
     const saved = readJsonFile(root, file, null);
     if (!saved || !saved.teacherSpace) return { status: 'error', message: 'Guru belum pernah sinkron ke cloud' };
     saved.teacherSpace.interaktifEdits = body.edits || {};
@@ -860,7 +948,7 @@ function doPost(e) {
     const root = getOrCreateRootFolder();
 
     // Aksi yang menulis data dikunci agar beberapa pengirim tidak saling menimpa
-    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setPrices', 'setPermissions', 'adminSaveEdits'].indexOf(action) >= 0) {
+    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPrices', 'setPermissions', 'adminSaveEdits'].indexOf(action) >= 0) {
       lock = LockService.getScriptLock();
       lock.waitLock(30000);
     }
@@ -873,6 +961,9 @@ function doPost(e) {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email || !body.teacherSpace) {
         return jsonResponse({ status: 'error', message: 'Email atau data kosong' });
+      }
+      if (sudahDihapus_(getRegistry_(root), email)) {
+        return jsonResponse({ status: 'deleted', message: 'Akun ini telah dihapus oleh admin' });
       }
       const safeFileName = 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json';
       const senderRole = body.senderRole || 'teacher';
@@ -945,6 +1036,7 @@ function doPost(e) {
     if (action === 'loadTeacherDriveBackup') {
       const email = String(body.email || '').trim().toLowerCase();
       const safeFileName = 'teacher_' + email.replace(/[^a-z0-9]/g, '_') + '.json';
+      if (sudahDihapus_(getRegistry_(root), email)) return jsonResponse({ status: 'deleted' });
       const saved = readJsonFile(root, safeFileName, null);
       if (!saved) return jsonResponse({ status: 'not_found' });
       return jsonResponse({
@@ -980,6 +1072,7 @@ function doPost(e) {
       (registry.teachers || []).forEach(t => { mergedTeachers[String(t.email).toLowerCase()] = t; });
       (body.teachers || []).forEach(t => {
         const k = String(t.email).toLowerCase();
+        if (sudahDihapus_(registry, k)) return;
         if (!mergedTeachers[k]) mergedTeachers[k] = t;
       });
 
@@ -989,7 +1082,7 @@ function doPost(e) {
         if (!mergedTokens[tk.code]) mergedTokens[tk.code] = tk;
       });
 
-      registry.teachers = Object.values(mergedTeachers);
+      registry.teachers = Object.values(mergedTeachers).filter(t => !sudahDihapus_(registry, t.email));
       registry.tokens = Object.values(mergedTokens);
       writeJsonFile(root, 'master_registry.json', registry);
 

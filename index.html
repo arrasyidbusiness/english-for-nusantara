@@ -3377,12 +3377,34 @@
         }
 
         // Dipanggil di awal renderTeacherPortal: true = layar perpanjangan sedang menutup portal
+        // Lencana kecil di pojok bawah: sisa masa aktif (klik untuk memeriksa status terbaru)
+        function lisensiBadgeUpdate() {
+            let b = document.getElementById('lisensi-badge');
+            const rec = lisensiRecord();
+            const role = state.auth && state.auth.role;
+            if (!rec || role !== 'teacher') { if (b) b.remove(); return; }
+            if (!b) {
+                b = document.createElement('button');
+                b.id = 'lisensi-badge';
+                b.type = 'button';
+                b.title = 'Klik untuk memeriksa status lisensi terbaru';
+                b.onclick = () => { pullTeacherFromCloud(state.auth.teacherKey).then(() => { if (!lisensiCek()) renderTeacherPortal(); lisensiBadgeUpdate(); showToast('Status lisensi diperbarui.'); }); };
+                b.className = 'fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer';
+                document.body.appendChild(b);
+            }
+            const sisa = sisaHariLisensi(rec.expiresAt);
+            const aktif = sisa !== null && sisa >= 0;
+            b.className = `fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer ${aktif ? (sisa <= 14 ? 'bg-amber-400 text-amber-950' : 'bg-emerald-600 text-white') : 'bg-rose-600 text-white'}`;
+            b.textContent = aktif ? `🔑 Lisensi: ${sisa} hari lagi (s.d. ${rec.expiresAt})` : '🔑 Lisensi habis';
+        }
+
         function lisensiCek() {
             const rec = lisensiRecord();
             const habis = !!(rec && rec.expiresAt && rec.expiresAt < hariIni());
-            if (habis) { lisensiTampil(rec); return true; }
+            if (habis) { lisensiTampil(rec); lisensiBadgeUpdate(); return true; }
             const ov = document.getElementById('lisensi-overlay');
             if (ov) ov.remove();
+            lisensiBadgeUpdate();
             return false;
         }
 
@@ -3461,14 +3483,12 @@
             if (!code) { showToast('Belum ada pesanan.'); return; }
             gasAksi({ action: 'getOrder', email, code }).then(j => {
                 if (j.status !== 'ok') { showToast(j.message || 'Pesanan tidak ditemukan.'); return; }
-                if (j.order.status === 'LUNAS' && j.order.tokenCode) {
-                    showToast('Pembayaran dikonfirmasi. Kode aktivasi diisi otomatis.');
-                    const inp = document.getElementById('lisensi-kode');
-                    if (inp) inp.value = j.order.tokenCode;
-                } else if (j.order.status === 'SELESAI') {
+                if (j.order.status === 'SELESAI' || j.order.status === 'LUNAS') {
                     localStorage.removeItem('efn_order_' + email);
-                    showToast('Pesanan ini sudah diaktifkan.');
-                    lisensiIsi(lisensiRecord());
+                    pullTeacherFromCloud(email).then(() => {
+                        if (!lisensiCek()) { renderTeacherPortal(); showToast('Pembayaran dikonfirmasi. Lisensi Anda sudah aktif.'); }
+                        else { lisensiIsi(lisensiRecord()); showToast('Lisensi belum berubah. Coba beberapa saat lagi.'); }
+                    });
                 } else {
                     showToast('Pembayaran belum dikonfirmasi admin. Coba lagi nanti.');
                 }
@@ -3739,9 +3759,9 @@
         // Guru hanya boleh mengedit jenjang yang ia ampu (VII/VIII/IX -> 7/8/9)
         const ED_ROMAWI_KE_ANGKA = { VII: '7', VIII: '8', IX: '9' };
         function edJenjangDiampu(sp) {
-            // Jenjang yang boleh diedit = jenjang yang diampu DAN diizinkan admin (centang izin)
+            // Jenjang yang boleh diedit ditentukan admin lewat centang izin (semua pilihan tersedia)
             const izin = (sp.profile && sp.profile.editGrades) || [];
-            return getAllowedGrades(sp).filter(x => izin.includes(x)).map(x => ED_ROMAWI_KE_ANGKA[x]).filter(Boolean);
+            return ['VII', 'VIII', 'IX'].filter(x => izin.includes(x)).map(x => ED_ROMAWI_KE_ANGKA[x]).filter(Boolean);
         }
 
         // Konteks editor: null = guru sendiri; { email, sp } = admin yang mengedit materi guru tertentu
@@ -5968,7 +5988,7 @@
             if (!confirm(`Konfirmasi pembayaran untuk pesanan ${code}? Kode aktivasi akan dibuat.`)) return;
             adminKirim('confirmOrder', { code }).then(j => {
                 if (j.status !== 'ok') { showToast('Gagal: ' + (j.message || '')); return; }
-                showToast(`Pesanan lunas. Kode: ${j.order.tokenCode}`);
+                showToast('Pembayaran dikonfirmasi. Lisensi guru diperbarui otomatis.');
                 syncAdminCloud(true).then(() => renderAdminDashboard());
             });
         }
@@ -6009,6 +6029,58 @@
             });
         }
 
+        function sisaHariLisensi(expiresAt) {
+            if (!expiresAt) return null;
+            const ms = new Date(expiresAt + 'T00:00:00').getTime() - new Date(hariIni() + 'T00:00:00').getTime();
+            return Math.floor(ms / 86400000);
+        }
+
+        function admLisensiTabel() {
+            const guru = state.teachers || [];
+            if (!guru.length) return '<p class="text-sm text-slate-500">Belum ada akun guru.</p>';
+            const paketOpsi = Object.keys(PAKET_KLIEN).map(k => `<option value="${k}">${PAKET_KLIEN[k].label}</option>`).join('');
+            return `<div class="overflow-x-auto"><table class="doc-table">
+                <thead><tr><th>Guru</th><th>Paket</th><th>Berakhir</th><th>Sisa</th><th>Status</th><th>Tambah Paket</th><th>Atur Tanggal</th><th>Akun</th></tr></thead>
+                <tbody>${guru.map((t, i) => {
+                    const sisa = sisaHariLisensi(t.expiresAt);
+                    const aktif = sisa !== null && sisa >= 0 && t.status !== 'NONAKTIF';
+                    const demo = normalizeStr(t.email) === 'guru.demo@smp.belajar.id';
+                    return `<tr>
+                        <td><div class="font-bold">${escEd(t.nama || '-')}</div><div class="text-[10px] text-slate-500">${escEd(t.email)}</div></td>
+                        <td class="text-[11px]">${escEd(t.plan || '-')}</td>
+                        <td class="text-center font-mono text-[11px]">${t.expiresAt || '-'}</td>
+                        <td class="text-center font-bold">${sisa === null ? '-' : (sisa >= 0 ? sisa + ' hari' : 'Habis')}</td>
+                        <td class="text-center"><span class="text-[10px] font-black px-2 py-0.5 rounded-full ${aktif ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${aktif ? 'Aktif' : 'Habis'}</span></td>
+                        <td><div class="flex gap-1"><select id="adm-lis-p-${i}" class="border border-slate-300 rounded-lg px-1.5 py-1 text-[11px]">${paketOpsi}</select>
+                            <button type="button" onclick="admLisensiTambah(${i})" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">+</button></div></td>
+                        <td><div class="flex gap-1"><input type="date" id="adm-lis-t-${i}" value="${t.expiresAt || ''}" class="border border-slate-300 rounded-lg px-1.5 py-1 text-[11px]">
+                            <button type="button" onclick="admLisensiTanggal(${i})" class="bg-royal text-white text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">Simpan</button></div></td>
+                        <td class="text-center">${demo ? '<span class="text-[10px] text-slate-400">demo</span>' : `<button type="button" onclick="removeTeacherAccount(${i})" class="bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">Hapus</button>`}</td>
+                    </tr>`;
+                }).join('')}</tbody></table></div>`;
+        }
+
+        function admLisensiTambah(i) {
+            const t = (state.teachers || [])[i];
+            const plan = document.getElementById('adm-lis-p-' + i).value;
+            adminKirim('setLisensi', { email: t.email, mode: 'tambah', plan }).then(j => {
+                if (j.status !== 'ok') { showToast('Gagal: ' + (j.message || '')); return; }
+                showToast(`Lisensi ${t.nama || t.email} diperpanjang sampai ${j.teacherRecord.expiresAt}.`);
+                syncAdminCloud(true).then(() => renderAdminDashboard());
+            });
+        }
+
+        function admLisensiTanggal(i) {
+            const t = (state.teachers || [])[i];
+            const expiresAt = document.getElementById('adm-lis-t-' + i).value;
+            if (!expiresAt) { showToast('Pilih tanggal berakhir.'); return; }
+            adminKirim('setLisensi', { email: t.email, mode: 'tanggal', expiresAt }).then(j => {
+                if (j.status !== 'ok') { showToast('Gagal: ' + (j.message || '')); return; }
+                showToast('Tanggal berakhir diperbarui.');
+                syncAdminCloud(true).then(() => renderAdminDashboard());
+            });
+        }
+
         function admPesananHtml() {
             const orders = (state.orders || []).slice().reverse();
             const paket = state.prices || {};
@@ -6031,6 +6103,11 @@
                             <td class="text-center">${o.status === 'MENUNGGU' ? `<button type="button" onclick="adminPesananKonfirmasi('${o.code}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">Konfirmasi Lunas</button>` : (o.tokenCode ? `<span class="font-mono text-[11px]">${o.tokenCode}</span>` : '-')}</td>
                         </tr>`).join('') : '<tr><td colspan="6" class="text-center text-slate-500">Belum ada pesanan.</td></tr>'}
                     </tbody></table>
+                    </div>
+                    <div class="border-t pt-4 space-y-3">
+                        <h4 class="font-extrabold text-navy">Status Lisensi Guru</h4>
+                        <p class="text-[11px] text-slate-600">Perpanjangan otomatis terjadi saat pesanan dikonfirmasi. Anda juga bisa menambah paket atau mengatur tanggal berakhir secara manual.</p>
+                        ${admLisensiTabel()}
                     </div>
                     <div class="border-t pt-4 space-y-3">
                         <h4 class="font-extrabold text-navy">Harga Paket & Rekening Pembayaran</h4>
@@ -6056,7 +6133,7 @@
             return `
                 <div class="bg-white border border-cream-border rounded-3xl p-5 shadow-xs space-y-4">
                     <h3 class="font-display font-extrabold text-base text-navy">Izin & Edit Materi Interaktif</h3>
-                    <p class="text-[11px] text-slate-600">Admin dapat mengedit materi semua jenjang. Centang jenjang untuk memberi izin edit kepada guru. Guru hanya bisa mengedit jenjang yang diizinkan dan yang ia ampu.</p>
+                    <p class="text-[11px] text-slate-600">Admin dapat mengedit materi semua jenjang. Centang jenjang untuk memberi izin edit kepada guru. Guru hanya bisa mengedit jenjang yang dicentang di sini.</p>
                     ${pilih.length ? `
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div>
@@ -6082,8 +6159,8 @@
             const t = (state.teachers || []).find(x => x.email === email) || {};
             const ada = (t.allowedGrades || []);
             const izin = izinServer || [];
-            return ['VII', 'VIII', 'IX'].map(g => `<label class="inline-flex items-center gap-1.5 ${ada.includes(g) ? '' : 'opacity-40'}">
-                <input type="checkbox" class="adm-izin" value="${g}" ${izin.includes(g) ? 'checked' : ''} ${ada.includes(g) ? '' : 'disabled'}> Kelas ${g}</label>`).join('');
+            return ['VII', 'VIII', 'IX'].map(g => `<label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" class="adm-izin" value="${g}" ${izin.includes(g) ? 'checked' : ''}> Kelas ${g}${ada.includes(g) ? '' : ' <span class="text-slate-400 font-normal">(bukan jenjang terdaftar)</span>'}</label>`).join('');
         }
 
         function admMateriGuruBerubah() {
@@ -6334,12 +6411,20 @@
 
         function removeTeacherAccount(idx) {
             const t = state.teachers[idx];
-            delete state.teacherSpaces[t.email];
-            state.teachers.splice(idx, 1);
-            persist();
-            if (getGasUrl()) syncAdminCloud(true);
-            renderAdminDashboard();
-            showToast('Akun guru dihapus.');
+            if (!t) return;
+            if (!confirm(`Hapus akun ${t.nama || t.email} secara permanen?\n\nData guru, nilai, pesanan, dan rekap Sheets-nya ikut dihapus dan tidak bisa dimunculkan kembali.`)) return;
+            adminKirim('deleteTeacher', { email: t.email }).then(j => {
+                if (j.status !== 'ok') { showToast('Gagal menghapus: ' + (j.message || '')); return; }
+                const email = normalizeStr(t.email);
+                delete state.teacherSpaces[t.email];
+                delete state.teacherSpaces[email];
+                state.teachers = state.teachers.filter(x => normalizeStr(x.email) !== email);
+                state.orders = (state.orders || []).filter(o => normalizeStr(o.email) !== email);
+                state.tokens = (state.tokens || []).filter(tk => normalizeStr(tk.usedBy) !== email);
+                persist();
+                renderAdminDashboard();
+                showToast('Akun guru dihapus permanen.');
+            });
         }
 
         function generateNewToken(paket = 'PRO-1-TAHUN') {
@@ -6529,6 +6614,11 @@
                     body: JSON.stringify({ action: 'loadTeacherDriveBackup', email: normEmail })
                 });
                 const json = await res.json();
+                if (json && json.status === 'deleted') {
+                    showToast('Akun ini telah dihapus oleh admin.');
+                    logout();
+                    return;
+                }
                 if (json && json.status === 'ok' && json.teacherSpace) {
                     const localSp = state.teacherSpaces[normEmail];
                     if (!localSp) {
@@ -7025,7 +7115,10 @@
                 ensureNotifLoaded();
                 const before = studentDataSignature(getActiveSpace());
                 const snapBefore = teacherSnapshot(getActiveSpace());
+                const overlaySebelum = !!document.getElementById('lisensi-overlay');
                 await pullTeacherFromCloud(state.auth.teacherKey);
+                if (overlaySebelum && !lisensiCek()) renderTeacherPortal();
+                lisensiBadgeUpdate();
                 const changed = before !== studentDataSignature(getActiveSpace());
                 if (changed) pushNotifs(diffTeacherSnapshots(snapBefore, teacherSnapshot(getActiveSpace())));
                 if (changed || teacherRefreshPending) {
