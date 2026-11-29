@@ -4034,6 +4034,7 @@
 
                     <div class="flex flex-wrap gap-2">
                         <button type="button" onclick="edSimpan()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-5 py-2.5 rounded-xl cursor-pointer">💾 Simpan Perubahan</button>
+                        ${efnEdCtx ? `<button type="button" onclick="admPublikasiMateri()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-4 py-2.5 rounded-xl cursor-pointer">🌐 Jadikan Materi Publik (Ruang Pembelajaran)</button>` : ''}
                         <button type="button" onclick="edKembalikan()" class="bg-white border border-slate-300 hover:bg-slate-50 text-navy font-extrabold px-4 py-2.5 rounded-xl cursor-pointer">↺ Kembalikan Bawaan (pertemuan ini)</button>
                     </div>
                 </div>`;
@@ -4084,6 +4085,16 @@
             sp.interaktifEdits = ed;
             edPersist(sp).then(ok => { if (ok) showToast(efnEdCtx ? 'Materi tersimpan di server.' : 'Perubahan materi disimpan. Siswa melihatnya setelah sinkron.'); });
             efnEdRequest(function () { drawEditInteraktif(edBodyEl()); });
+        }
+
+        // Admin: materi yang sedang diedit dijadikan materi publik untuk Ruang Pembelajaran (tanpa login)
+        function admPublikasiMateri() {
+            if (!efnEdCtx) return;
+            if (!confirm('Jadikan materi ini sebagai materi publik? Ruang Pembelajaran (tanpa login) akan menampilkan gambar dan teks ini.')) return;
+            adminKirim('setPublicEdits', { edits: efnEdCtx.sp.interaktifEdits || {} }).then(j => {
+                if (j.status !== 'ok') { showToast('Gagal: ' + (j.message || '')); return; }
+                showToast('Materi publik diperbarui. Ruang Pembelajaran memakai materi ini.');
+            });
         }
 
         function edKembalikan() {
@@ -7134,8 +7145,16 @@
                 ensureNotifLoaded();
                 const info = getLoggedStudent();
                 const before = studentSnapshot();
+                const editSebelum = JSON.stringify(info.sp.interaktifEdits || {});
                 await pullClassByCodeFromCloud(info.r.classCode, info.st.name);
                 if (examIsRunning()) return;
+                const infoBaru = getLoggedStudent();
+                if (JSON.stringify(infoBaru.sp.interaktifEdits || {}) !== editSebelum) {
+                    const frameEd = document.getElementById('efn-interaktif-frame');
+                    if (frameEd && frameEd.contentWindow) {
+                        frameEd.contentWindow.postMessage({ source: 'efn-lms', type: 'init', progress: infoBaru.st.interaktif || {}, edits: infoBaru.sp.interaktifEdits || {} }, location.origin);
+                    }
+                }
                 const items = diffStudentSnapshots(before, studentSnapshot());
                 if (items.length) {
                     pushNotifs(items);

@@ -887,6 +887,17 @@ function lisensiAksi_(action, body, root) {
     return { status: 'ok' };
   }
 
+  // Materi publik: dipakai Ruang Pembelajaran (tanpa login). Dipublikasikan admin dari editor materi.
+  if (action === 'getPublicEdits') {
+    return { status: 'ok', edits: reg.publicEdits || {} };
+  }
+  if (action === 'setPublicEdits') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    reg.publicEdits = body.edits || {};
+    writeJsonFile(root, 'master_registry.json', reg);
+    return { status: 'ok' };
+  }
+
   if (action === 'setPrices') {
     if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
     const prices = body.prices || {};
@@ -951,7 +962,7 @@ function doPost(e) {
     const root = getOrCreateRootFolder();
 
     // Aksi yang menulis data dikunci agar beberapa pengirim tidak saling menimpa
-    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPrices', 'setPermissions', 'adminSaveEdits'].indexOf(action) >= 0) {
+    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPublicEdits', 'setPrices', 'setPermissions', 'adminSaveEdits'].indexOf(action) >= 0) {
       lock = LockService.getScriptLock();
       lock.waitLock(30000);
     }
