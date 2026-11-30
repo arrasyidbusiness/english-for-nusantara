@@ -446,6 +446,22 @@ function waKunciValid_(body) {
   return !k || String(body.apiKey || '') === k;
 }
 
+// Edit materi guru untuk jenjang yang diizinkan menjadi materi publik (menimpa kunci yang sama, kunci lain tetap)
+function publikasiEditGuru_(registry, edits, izin) {
+  const boleh = (izin || []).map(function (x) { return ROMAWI_KE_ANGKA_[x]; }).filter(Boolean);
+  if (!boleh.length || !edits) return;
+  const pub = registry.publicEdits || { chapters: {}, meetings: {} };
+  pub.chapters = pub.chapters || {};
+  pub.meetings = pub.meetings || {};
+  ['chapters', 'meetings'].forEach(function (part) {
+    const inc = edits[part] || {};
+    Object.keys(inc).forEach(function (k) {
+      if (boleh.indexOf(String(k).split('|')[0]) >= 0) pub[part][k] = inc[k];
+    });
+  });
+  registry.publicEdits = pub;
+}
+
 // Batas jenjang untuk edit materi interaktif: guru hanya boleh mengubah jenjang yang ia ampu.
 // Perubahan jenjang lain dari klien diabaikan; isi jenjang lain yang sudah tersimpan tetap dipertahankan.
 const ROMAWI_KE_ANGKA_ = { VII: '7', VIII: '8', IX: '9' };
@@ -1024,6 +1040,10 @@ function doPost(e) {
         const code = String(rombels[rId].classCode || '').trim().toUpperCase();
         if (code) registry.classIndex[code] = email;
       });
+      // Edit materi guru (jenjang yang diizinkan admin) ikut menjadi materi publik untuk Ruang Pembelajaran
+      if (senderRole !== 'student') {
+        publikasiEditGuru_(registry, mergedSpace.interaktifEdits, (saved && saved.permissions && saved.permissions.editGrades) || []);
+      }
       writeJsonFile(root, 'master_registry.json', registry);
 
       // Tulis ke Google Sheets (semua tab) dari data yang sudah digabung

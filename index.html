@@ -3400,12 +3400,12 @@
                 b.type = 'button';
                 b.title = 'Klik untuk memeriksa status lisensi terbaru';
                 b.onclick = () => lisensiBuka();
-                b.className = 'fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer';
+                b.className = 'no-print fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer';
                 document.body.appendChild(b);
             }
             const sisa = sisaHariLisensi(rec.expiresAt);
             const aktif = sisa !== null && sisa >= 0;
-            b.className = `fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer ${aktif ? (sisa <= 14 ? 'bg-amber-400 text-amber-950' : 'bg-emerald-600 text-white') : 'bg-rose-600 text-white'}`;
+            b.className = `no-print fixed bottom-3 left-3 z-[90] text-[11px] font-extrabold px-3 py-1.5 rounded-full shadow-lg cursor-pointer ${aktif ? (sisa <= 14 ? 'bg-amber-400 text-amber-950' : 'bg-emerald-600 text-white') : 'bg-rose-600 text-white'}`;
             b.textContent = aktif ? `🔑 ${labelPaket(rec.plan)}: ${sisaTeksLisensi(rec)} • klik untuk detail` : '🔑 Lisensi habis • klik untuk perpanjang';
         }
 
@@ -3456,7 +3456,7 @@
             if (!ov) {
                 ov = document.createElement('div');
                 ov.id = 'lisensi-overlay';
-                ov.className = 'fixed inset-0 z-[300] bg-slate-900/80 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 flex items-start justify-center';
+                ov.className = 'no-print fixed inset-0 z-[300] bg-slate-900/80 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 flex items-start justify-center';
                 document.body.appendChild(ov);
             }
             ov.dataset.mode = mode;
@@ -4107,6 +4107,156 @@
             efnEdRequest(function () { drawEditInteraktif(edBodyEl()); });
         }
 
+        // =========================================================================
+        // ADMINISTRASI KURIKULUM: CP, TP, ATP, Prota, Promes, Silabus (tiap dokumen berbeda, bisa diedit)
+        // Isi bawaan dari data TP & bab; perubahan disimpan per jenjang di sp.adminDocs
+        // =========================================================================
+        const DOC_BULAN_SEM1 = ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        const DOC_BULAN_SEM2 = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];
+        const DOC_JUDUL = { cp: 'A. Capaian Pembelajaran (CP)', tp: 'B. Tujuan Pembelajaran (TP)', atp: 'Alur Tujuan Pembelajaran (ATP)', prota: 'Program Tahunan (Prota)', promes: 'Program Semester (Promes)', silabus: 'Silabus Pembelajaran' };
+
+        function docSimpanSel(doc) { return doc + '|' + getActiveSpace().activeGrade; }
+
+        function docNilai(sp, doc, rowKey, col, def) {
+            const cells = ((sp.adminDocs || {})[doc + '|' + sp.activeGrade] || {}).cells || {};
+            return cells[rowKey] && cells[rowKey][col] !== undefined ? cells[rowKey][col] : def;
+        }
+
+        function docSetSel(doc, rowKey, col, val) {
+            const sp = getActiveSpace();
+            sp.adminDocs = sp.adminDocs || {};
+            const key = doc + '|' + sp.activeGrade;
+            sp.adminDocs[key] = sp.adminDocs[key] || { cells: {} };
+            sp.adminDocs[key].cells[rowKey] = sp.adminDocs[key].cells[rowKey] || {};
+            sp.adminDocs[key].cells[rowKey][col] = val;
+            persist();
+        }
+
+        function docReset(doc) {
+            if (!confirm('Kembalikan seluruh isi dokumen ini ke bawaan?')) return;
+            const sp = getActiveSpace();
+            if (sp.adminDocs) delete sp.adminDocs[doc + '|' + sp.activeGrade];
+            persist();
+            if (typeof activeModuleId !== 'undefined' && activeModuleId) renderWorkspace(activeModuleId);
+        }
+
+        // Baris dokumen: { key, ro: {kol: teks}, ed: {kol: bawaan} }
+        function docTabel(sp, doc, kolom, baris) {
+            const thead = kolom.map(k => `<th class="${k.w || ''}">${k.label}</th>`).join('');
+            const tbody = baris.map(r => `<tr>${kolom.map(k => {
+                if (k.ro) return `<td class="${k.c || ''} align-top whitespace-pre-line">${escEd(r.ro[k.key] ?? '')}</td>`;
+                const val = docNilai(sp, doc, r.key, k.key, r.ed[k.key] ?? '');
+                return `<td contenteditable="true" class="${k.c || ''} align-top whitespace-pre-line outline-none focus:bg-amber-50 cursor-text" onblur="docSetSel('${doc}','${r.key}','${k.key}',this.innerText.replace(/\\n+$/,'').trim())">${escEd(val)}</td>`;
+            }).join('')}</tr>`).join('');
+            return `<div class="overflow-x-auto"><table class="doc-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+        }
+
+        function renderDocKurikulum(doc, sp) {
+            const tps = getGradeTps(sp, sp.activeGrade);
+            const ta = (sp.profile && sp.profile.tahunAjaran) || '-';
+            const sekolah = (sp.profile && sp.profile.sekolah) || '-';
+            const head = `<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h4 class="font-bold text-navy uppercase text-xs sm:text-sm">${DOC_JUDUL[doc]} • Kelas ${sp.activeGrade} • TA ${ta}</h4>
+                <button type="button" onclick="docReset('${doc}')" class="no-print text-[11px] font-extrabold text-rose-700 hover:underline cursor-pointer">↺ Kembalikan ke bawaan</button>
+            </div>`;
+            const note = `<p class="no-print text-[11px] text-slate-500 mb-2">Klik sel yang berwarna biru atau berisi teks untuk mengedit. Perubahan tersimpan otomatis dan berlaku untuk seluruh kelas ${sp.activeGrade}.</p>`;
+            let isi = '';
+            if (doc === 'cp') {
+                const baris = [
+                    { key: 'el1', ro: { elemen: 'Menyimak – Berbicara' }, ed: { capaian: 'Pada akhir Fase D, peserta didik berinteraksi dan bertukar informasi secara lisan dalam situasi formal dan informal, serta menyampaikan pendapat dengan kalimat yang sesuai konteks.', kegiatan: 'Percakapan berpasangan tentang pengalaman pribadi, diskusi kelompok, dan presentasi singkat.' } },
+                    { key: 'el2', ro: { elemen: 'Membaca – Memirsa' }, ed: { capaian: 'Memahami ide pokok dan informasi rinci dari teks recount, narrative, descriptive, serta teks visual dan instruksi.', kegiatan: 'Membaca teks bacaan bab lalu menjawab pertanyaan pemahaman dan menjelaskan isi visual.' } },
+                    { key: 'el3', ro: { elemen: 'Menulis – Mempresentasikan' }, ed: { capaian: 'Menulis dan menyajikan teks pendek dengan struktur serta unsur kebahasaan yang tepat sesuai tujuan dan pembaca.', kegiatan: 'Menulis paragraf singkat, mengerjakan LKPD, dan mempresentasikan hasil kerja.' } }
+                ];
+                isi = docTabel(sp, doc, [
+                    { key: 'elemen', label: 'Elemen', ro: true, w: 'w-44', c: 'font-bold' },
+                    { key: 'capaian', label: 'Capaian Pembelajaran (per akhir Fase D)' },
+                    { key: 'kegiatan', label: 'Contoh Kegiatan Pembelajaran', w: 'w-72' }
+                ], baris);
+                isi = `<div class="p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs mb-3">Fase D (Kelas VII–IX): peserta didik menggunakan teks lisan, tulisan, dan visual dalam bahasa Inggris untuk berinteraksi dan berkomunikasi dalam konteks yang beragam.</div>` + isi;
+            } else if (doc === 'tp') {
+                const baris = tps.map(t => ({ key: t.code, ro: { kode: t.code, sem: t.sem, bab: t.chapter, jp: t.jp + ' JP' }, ed: { rumusan: t.tp, indikator: `Mengidentifikasi ${t.materi}.\nMenggunakan ${t.materi} secara tepat dalam konteks "${t.chapter}".\nMenyajikan hasil pembelajaran secara lisan dan/atau tulis.` } }));
+                isi = docTabel(sp, doc, [
+                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
+                    { key: 'sem', label: 'Sem', ro: true, w: 'w-14', c: 'text-center' },
+                    { key: 'bab', label: 'Bab', ro: true, w: 'w-40' },
+                    { key: 'rumusan', label: 'Rumusan Tujuan Pembelajaran' },
+                    { key: 'indikator', label: 'Indikator Ketercapaian', w: 'w-72' },
+                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' }
+                ], baris);
+            } else if (doc === 'atp') {
+                const baris = tps.map(t => ({ key: t.code, ro: { sem: t.sem, kode: t.code, bab: t.chapter, jp: t.jp + ' JP' }, ed: { lingkup: t.materi, alur: '1) Membangun pengetahuan awal (Building Knowledge)\n2) Pemodelan teks (Modelling)\n3) Konstruksi bersama (Joint Construction)\n4) Konstruksi mandiri & asesmen (Independent Construction)', asesmen: `Formatif: LKPD, observasi, kuis Benar/Salah & pilihan ganda\nSumatif: Ulangan Harian ${t.code} (CBT)`, ket: '' } }));
+                isi = docTabel(sp, doc, [
+                    { key: 'sem', label: 'Sem', ro: true, w: 'w-12', c: 'text-center' },
+                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
+                    { key: 'bab', label: 'Bab', ro: true, w: 'w-36' },
+                    { key: 'lingkup', label: 'Lingkup Materi' },
+                    { key: 'alur', label: 'Alur Kegiatan (urutan)', w: 'w-64' },
+                    { key: 'asesmen', label: 'Asesmen', w: 'w-56' },
+                    { key: 'jp', label: 'Alokasi', ro: true, w: 'w-16', c: 'text-center' },
+                    { key: 'ket', label: 'Keterangan', w: 'w-32' }
+                ], baris);
+            } else if (doc === 'prota') {
+                const baris = [];
+                [1, 2].forEach(sem => {
+                    const list = tps.filter(t => String(t.sem) === String(sem));
+                    const bulan = sem === 1 ? DOC_BULAN_SEM1 : DOC_BULAN_SEM2;
+                    list.forEach((t, k) => {
+                        const idx = Math.min(bulan.length - 1, Math.floor(k * bulan.length / Math.max(1, list.length)));
+                        baris.push({ key: t.code, ro: { sem: sem, kode: t.code, bab: t.chapter, jp: t.jp }, ed: { bulan: bulan[idx], ket: '' } });
+                    });
+                });
+                const total = tps.reduce((a, t) => a + (Number(t.jp) || 0), 0);
+                isi = docTabel(sp, doc, [
+                    { key: 'sem', label: 'Sem', ro: true, w: 'w-12', c: 'text-center' },
+                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
+                    { key: 'bab', label: 'Bab / Topik', ro: true },
+                    { key: 'bulan', label: 'Bulan Pelaksanaan', w: 'w-40' },
+                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' },
+                    { key: 'ket', label: 'Keterangan', w: 'w-48' }
+                ], baris) + `<p class="text-xs font-extrabold mt-2 text-right">Total alokasi: ${total} JP</p>`;
+            } else if (doc === 'promes') {
+                const baris = [];
+                [1, 2].forEach(sem => {
+                    const bulan = sem === 1 ? DOC_BULAN_SEM1 : DOC_BULAN_SEM2;
+                    let minggu = 1;
+                    tps.filter(t => String(t.sem) === String(sem)).forEach(t => {
+                        const n = Math.max(1, Math.ceil((Number(t.jp) || 2) / 2));
+                        const awal = minggu, akhir = minggu + n - 1;
+                        const bulanAwal = bulan[Math.min(bulan.length - 1, Math.floor((awal - 1) / 4))];
+                        baris.push({ key: t.code, ro: { sem: sem, kode: t.code, bab: t.chapter, mingguRo: `${awal}–${akhir}`, jp: t.jp + ' JP' }, ed: { bulan: bulanAwal, minggu: `Minggu ${awal}–${akhir}`, materi: t.materi, ket: '' } });
+                        minggu = akhir + 1;
+                    });
+                });
+                isi = docTabel(sp, doc, [
+                    { key: 'sem', label: 'Sem', ro: true, w: 'w-12', c: 'text-center' },
+                    { key: 'bulan', label: 'Bulan', w: 'w-32' },
+                    { key: 'minggu', label: 'Minggu', w: 'w-32' },
+                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
+                    { key: 'bab', label: 'Bab / TP', ro: true },
+                    { key: 'materi', label: 'Materi Pokok' },
+                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' },
+                    { key: 'ket', label: 'Keterangan', w: 'w-40' }
+                ], baris);
+            } else if (doc === 'silabus') {
+                isi = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs mb-3">
+                    <div><b>Satuan Pendidikan:</b> ${escEd(sekolah)}</div><div><b>Mata Pelajaran:</b> Bahasa Inggris</div>
+                    <div><b>Kelas:</b> ${sp.activeGrade}</div><div><b>Tahun Pelajaran:</b> ${escEd(ta)}</div></div>`;
+                const baris = tps.map(t => ({ key: t.code, ro: { kode: t.code, bab: t.chapter, cp: 'Fase D – menyimak/berbicara, membaca/memirsa, menulis/mempresentasikan', tp: t.tp, jp: t.jp + ' JP' }, ed: { materi: t.materi, kegiatan: 'Pendahuluan: apersepsi dan penyampaian tujuan (10 menit)\nInti: pemodelan teks, kosakata, latihan terbimbing dan mandiri (pertemuan sesuai JP)\nPenutup: refleksi dan tindak lanjut (10 menit)', penilaian: 'Diagnostik: tanya jawab\nFormatif: LKPD dan observasi\nSumatif: Ulangan Harian (CBT)', sumber: 'Buku English for Nusantara; Portal English For Nusantara' } }));
+                isi += docTabel(sp, doc, [
+                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
+                    { key: 'bab', label: 'Bab', ro: true, w: 'w-36' },
+                    { key: 'cp', label: 'CP', ro: true, w: 'w-44' },
+                    { key: 'tp', label: 'Tujuan Pembelajaran', ro: true },
+                    { key: 'materi', label: 'Materi Pokok' },
+                    { key: 'kegiatan', label: 'Kegiatan Pembelajaran', w: 'w-56' },
+                    { key: 'penilaian', label: 'Penilaian', w: 'w-48' },
+                    { key: 'sumber', label: 'Sumber Belajar', w: 'w-40' },
+                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' }
+                ], baris);
+            }
+            return `<section class="mb-8">${head}${note}${isi}</section>`;
+        }
+
         function renderWorkspace(modId) {
             const sp = getActiveSpace();
             const r = getActiveRombel(sp);
@@ -4317,35 +4467,7 @@
                 }
 
                 case 'cp-tp': {
-                    bodyEl.innerHTML = `
-                        <div class="p-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm space-y-2 mb-4">
-                            <h4 class="font-bold text-navy uppercase">A. Capaian Pembelajaran (CP) Fase D SMP/MTs</h4>
-                            <p>Pada akhir Fase D, peserta didik menggunakan teks lisan, tulisan, dan visual dalam bahasa Inggris untuk berinteraksi dan berkomunikasi dalam konteks yang lebih beragam serta dalam situasi formal dan informal.</p>
-                        </div>
-                        <h4 class="font-bold text-navy uppercase text-xs sm:text-sm mb-2">B. Tujuan Pembelajaran (TP) Kelas ${sp.activeGrade}</h4>
-                        <table class="doc-table">
-                            <thead>
-                                <tr>
-                                    <th class="w-16">Kode</th>
-                                    <th class="w-16">Sem</th>
-                                    <th class="w-44">Chapter</th>
-                                    <th>Rumusan Tujuan Pembelajaran</th>
-                                    <th class="w-16">JP</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${filteredTps.map(t => `
-                                    <tr>
-                                        <td class="text-center font-bold">${t.code}</td>
-                                        <td class="text-center">${t.sem}</td>
-                                        <td class="font-semibold">${t.chapter}</td>
-                                        <td>${t.tp}</td>
-                                        <td class="text-center font-bold">${t.jp} JP</td>
-                                    </tr>
-                                `).join('')}
-                            </tbody>
-                        </table>
-                    `;
+                    bodyEl.innerHTML = renderDocKurikulum('cp', sp) + renderDocKurikulum('tp', sp);
                     break;
                 }
 
@@ -4353,37 +4475,7 @@
                 case 'prota':
                 case 'promes':
                 case 'silabus': {
-                    bodyEl.innerHTML = `
-                        <table class="doc-table">
-                            <thead>
-                                <tr>
-                                    <th class="w-14">Sem</th>
-                                    <th class="w-16">Kode</th>
-                                    <th class="w-44">Chapter / Topik</th>
-                                    <th>Alur Tujuan Pembelajaran &amp; Lingkup Materi</th>
-                                    <th class="w-20">Alokasi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${filteredTps.map(t => `
-                                    <tr>
-                                        <td class="text-center font-bold">${t.sem}</td>
-                                        <td class="text-center font-bold">${t.code}</td>
-                                        <td class="font-semibold">${t.chapter}</td>
-                                        <td>
-                                            <p class="mb-1">${t.tp}</p>
-                                            <p class="text-xs text-slate-600"><strong>Materi:</strong> ${t.materi}</p>
-                                        </td>
-                                        <td class="text-center font-bold">${t.jp} JP</td>
-                                    </tr>
-                                `).join('')}
-                                <tr class="bg-slate-100 font-extrabold">
-                                    <td colspan="4" class="text-right">Total Alokasi Waktu Terjadwal</td>
-                                    <td class="text-center">${filteredTps.reduce((a, b) => a + b.jp, 0)} JP</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    `;
+                    bodyEl.innerHTML = renderDocKurikulum(modId, sp);
                     break;
                 }
 
@@ -4803,38 +4895,7 @@
                 }
 
                 case 'jurnal-mengajar': {
-                    bodyEl.innerHTML = `
-                        <form onsubmit="addTeacherJournal(event)" class="no-print bg-cream-soft border border-cream-border rounded-2xl p-3.5 mb-4 grid grid-cols-1 sm:grid-cols-4 gap-2">
-                            <input type="date" id="jn-date" value="2026-08-05" required class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
-                            <select id="jn-tp" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white">
-                                ${allGradeTps.map(t => `<option value="${t.code}">${t.code} • ${t.chapter}</option>`).join('')}
-                            </select>
-                            <input type="text" id="jn-act" required placeholder="Kegiatan & materi pembelajaran..." class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
-                            <button type="submit" class="bg-navy text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">+ Tambah Jurnal</button>
-                        </form>
-                        <table class="doc-table">
-                            <thead>
-                                <tr>
-                                    <th class="w-10">No</th>
-                                    <th class="w-28">Tanggal</th>
-                                    <th class="w-24">Kode TP</th>
-                                    <th>Kegiatan Pembelajaran</th>
-                                    <th class="w-32">Keterangan</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${r.journals.map((j, idx) => `
-                                    <tr>
-                                        <td class="text-center">${idx + 1}</td>
-                                        <td class="text-center">${j.date}</td>
-                                        <td class="text-center font-bold">${j.tp}</td>
-                                        <td>${j.activity}</td>
-                                        <td class="text-xs">${j.reflection || 'Terlaksana'}</td>
-                                    </tr>
-                                `).join('')}
-                            </tbody>
-                        </table>
-                    `;
+                    bodyEl.innerHTML = renderJurnalGuru(sp);
                     break;
                 }
 
@@ -5360,20 +5421,226 @@
             renderWorkspace('presensi');
         }
 
-        function addTeacherJournal(e) {
-            e.preventDefault();
-            const r = getActiveRombel();
-            r.journals.unshift({
-                id: ts(),
-                sem: getActiveSpace().activeSemester === '2' ? 2 : 1,
-                date: document.getElementById('jn-date').value,
-                tp: document.getElementById('jn-tp').value,
-                activity: document.getElementById('jn-act').value.trim(),
-                reflection: 'Terlaksana dengan baik'
+        // =========================================================================
+        // JURNAL MENGAJAR: satu jurnal untuk semua kelas (bisa diedit, berlaku untuk kelas tertentu atau semua)
+        // =========================================================================
+        function jurnalMigrasi(sp) {
+            if (!sp.jurnalV2) {
+                sp.jurnal = sp.jurnal || [];
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    (rb.journals || []).forEach(j => sp.jurnal.push(Object.assign({}, j, { kelas: rb.label || rb.id || 'Kelas' })));
+                });
+                sp.jurnalV2 = true;
+            }
+            (sp.jurnal || []).forEach(j => {
+                if (!Array.isArray(j.kelasJam)) {
+                    j.kelasJam = String(j.kelas || '').split(',').map(x => x.trim()).filter(Boolean).map(k => ({ kelas: k, jam: Number(j.jam) || 1 }));
+                    delete j.kelas;
+                    delete j.jam;
+                }
             });
+            sp.jurnal = (sp.jurnal || []).slice().sort(jurnalUrut);
+        }
+
+        function jurnalSemuaTp(sp) {
+            const out = [];
+            ['VII', 'VIII', 'IX'].forEach(g => getGradeTps(sp, g).forEach(t => { if (!out.some(x => x.code === t.code)) out.push(t); }));
+            return out;
+        }
+
+        const JURNAL_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        function jurnalHari(tgl) {
+            if (!tgl) return '-';
+            const d = new Date(tgl + 'T00:00:00');
+            return isNaN(d) ? '-' : JURNAL_HARI[d.getDay()];
+        }
+
+        // Satu baris jurnal = satu tanggal. Kelas & jam ke yang dicentang pada tanggal itu masuk ke baris yang sama.
+        function renderJurnalGuru(sp) {
+            jurnalMigrasi(sp);
+            const kelasList = Object.values(sp.rombels || {}).map(rb => rb.label || rb.id);
+            const filter = state.jurnalFilter || 'SEMUA';
+            const rows = (sp.jurnal || []).filter(j => filter === 'SEMUA' || (j.kelasJam || []).some(x => x.kelas === filter));
+            const tps = jurnalSemuaTp(sp);
+            const editRow = state.jurnalEditId ? (sp.jurnal || []).find(x => String(x.id) === String(state.jurnalEditId)) : null;
+            const tglForm = editRow ? editRow.date : new Date().toISOString().slice(0, 10);
+            const opsiJam = (nilai) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number(nilai) === n ? 'selected' : ''}>${n}</option>`).join('');
+            const dipilih = (k) => editRow ? editRow.kelasJam.find(x => x.kelas === k) : (k === kelasList[0] ? { jam: 1 } : null);
+            return `
+                <div class="no-print bg-cream-soft border ${editRow ? 'border-amber-400' : 'border-cream-border'} rounded-2xl p-3.5 mb-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="text-xs font-extrabold ${editRow ? 'text-amber-800' : 'text-navy'}">${editRow ? `✏️ Mengedit jurnal tanggal ${editRow.date}` : '+ Tambah jurnal'}</p>
+                        ${editRow ? '<button type="button" onclick="jurnalBatalEdit()" class="text-xs font-bold text-slate-600 hover:underline cursor-pointer">Batal edit</button>' : ''}
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                        <div class="flex items-center gap-2 text-xs"><span class="font-bold">Tanggal</span><input type="date" id="jn-tgl-all" value="${tglForm}" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></div>
+                        <select id="jn-tp" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white">
+                            ${tps.map(t => `<option value="${t.code}" ${editRow && editRow.tp === t.code ? 'selected' : ''}>${t.code} • ${t.chapter}</option>`).join('')}
+                        </select>
+                        <select id="jn-pert" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white">
+                            ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}" ${editRow ? (Number(editRow.pert) === n ? 'selected' : '') : (n === 1 ? 'selected' : '')}>Pertemuan ${n}</option>`).join('')}
+                        </select>
+                        <input type="text" id="jn-act" value="${escEd(editRow ? editRow.activity : '')}" placeholder="Kegiatan & materi pembelajaran..." class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
+                    </div>
+                    <p class="text-[11px] font-bold text-navy">Centang kelas yang mengajar pada tanggal ini, lalu pilih jam ke-nya masing-masing:</p>
+                    <div class="flex flex-wrap gap-x-5 gap-y-2">
+                        ${kelasList.length ? kelasList.map(k => {
+                            const d = dipilih(k);
+                            return `
+                            <div class="flex items-center gap-1.5 text-xs">
+                                <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input type="checkbox" class="jn-kelas" value="${escEd(k)}" ${d ? 'checked' : ''}> ${escEd(k)}</label>
+                                <span class="text-slate-600">jam ke</span>
+                                <select class="jn-jam border border-slate-300 rounded-lg px-1.5 py-0.5 bg-white" data-kelas="${escEd(k)}">${opsiJam(d ? d.jam : 1)}</select>
+                            </div>`;
+                        }).join('') : '<p class="text-xs text-red-600">Belum ada kelas. Tambah kelas di menu Data Kelas Saya.</p>'}
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="button" onclick="addTeacherJournal(event)" class="${editRow ? 'bg-amber-600 hover:bg-amber-700' : 'bg-navy'} text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">${editRow ? '💾 Simpan Perubahan' : '+ Tambah Jurnal'}</button>
+                    </div>
+                </div>
+                <div class="no-print flex flex-wrap items-center gap-2 mb-3 text-xs font-bold text-navy">
+                    <span>Tampilkan kelas:</span>
+                    <select onchange="state.jurnalFilter=this.value; renderWorkspace('jurnal-mengajar');" class="border border-slate-300 rounded-xl px-2 py-1 bg-white">
+                        <option value="SEMUA" ${filter === 'SEMUA' ? 'selected' : ''}>Semua kelas</option>
+                        ${kelasList.map(k => `<option value="${escEd(k)}" ${filter === k ? 'selected' : ''}>${escEd(k)}</option>`).join('')}
+                    </select>
+                    <span class="text-slate-500">Kegiatan & refleksi bisa diklik untuk diedit langsung.</span>
+                </div>
+                <div class="overflow-x-auto"><table class="doc-table">
+                    <thead><tr>
+                        <th class="w-8">No</th><th class="w-24">Hari &amp; Tanggal</th><th class="w-44">Kelas &amp; Jam Ke</th>
+                        <th class="w-44">Kode TP</th><th class="w-56">Pertemuan</th>
+                        <th style="min-width:16rem">Kegiatan Pembelajaran</th><th class="w-40">Refleksi</th><th class="w-24 no-print">Aksi</th>
+                    </tr></thead>
+                    <tbody>
+                        ${rows.length ? rows.map((j, idx) => `
+                            <tr class="${editRow && editRow.id === j.id ? 'bg-amber-50' : ''}">
+                                <td class="text-center">${idx + 1}</td>
+                                <td class="align-top"><div class="text-[11px] font-black text-indigo-800 leading-tight">${jurnalHari(j.date)}</div><input type="date" value="${j.date || ''}" onchange="jurnalUbah('${j.id}','date',this.value); this.previousElementSibling.textContent=jurnalHari(this.value);" class="w-full border-0 bg-transparent text-[11px] font-bold p-0"></td>
+                                <td class="align-top">${(j.kelasJam || []).map((x, ix) => `
+                                    <div class="flex items-center gap-1 text-xs py-0.5">
+                                        <span class="font-bold">${escEd(x.kelas)}</span>
+                                        <span class="text-slate-600">jam ke ${x.jam}</span>
+                                        <button type="button" onclick="jurnalKeluarKelas('${j.id}',${ix})" class="no-print ml-auto text-red-600 hover:underline text-[11px] font-bold cursor-pointer" title="Keluarkan kelas dari baris ini">×</button>
+                                    </div>`).join('')}</td>
+                                <td class="text-sm font-bold align-top">${escEd(j.tp || '-')}</td>
+                                <td class="text-sm align-top">Pertemuan ${escEd(j.pert || 1)}</td>
+                                <td><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em]" onblur="jurnalUbah('${j.id}','activity',this.innerText.trim())">${escEd(j.activity || '')}</div></td>
+                                <td><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em] text-xs" onblur="jurnalUbah('${j.id}','reflection',this.innerText.trim())">${escEd(j.reflection || 'Terlaksana dengan baik')}</div></td>
+                                <td class="text-center no-print align-top">
+                                    <div class="flex flex-col gap-1 items-center">
+                                        <button type="button" onclick="jurnalMulaiEdit('${j.id}')" class="w-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">✏️ Edit</button>
+                                        <button type="button" onclick="jurnalHapus('${j.id}')" class="w-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">🗑 Hapus</button>
+                                    </div>
+                                </td>
+                            </tr>`).join('') : '<tr><td colspan="8" class="text-center text-slate-500">Belum ada jurnal.</td></tr>'}
+                    </tbody>
+                </table></div>`;
+        }
+
+        function jurnalMulaiEdit(id) {
+            state.jurnalEditId = id;
+            renderWorkspace('jurnal-mengajar');
+            const f = document.getElementById('jn-act');
+            if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function jurnalBatalEdit() {
+            state.jurnalEditId = null;
+            renderWorkspace('jurnal-mengajar');
+        }
+
+        // Simpan: tambah baru, atau perbarui baris yang sedang diedit
+        function addTeacherJournal(e) {
+            if (e) e.preventDefault();
+            const sp = getActiveSpace();
+            jurnalMigrasi(sp);
+            const tgl = document.getElementById('jn-tgl-all').value || new Date().toISOString().slice(0, 10);
+            const act = document.getElementById('jn-act').value.trim();
+            const pilih = Array.from(document.querySelectorAll('.jn-kelas:checked')).map(c => ({
+                kelas: c.value,
+                jam: Number((document.querySelector(`.jn-jam[data-kelas="${CSS.escape(c.value)}"]`) || {}).value) || 1
+            }));
+            if (!pilih.length) { showToast('Centang minimal satu kelas.'); return; }
+            if (!act) { showToast('Isi kegiatan pembelajaran terlebih dahulu.'); return; }
+            const tp = document.getElementById('jn-tp').value;
+            const pert = Number(document.getElementById('jn-pert').value) || 1;
+
+            if (state.jurnalEditId) {
+                const row = sp.jurnal.find(x => String(x.id) === String(state.jurnalEditId));
+                if (row) {
+                    row.date = tgl; row.tp = tp; row.pert = pert; row.activity = act;
+                    row.kelasJam = pilih.slice().sort((x, y) => x.kelas.localeCompare(y.kelas));
+                    const lain = sp.jurnal.find(x => x !== row && x.date === tgl);
+                    if (lain) {
+                        pilih.forEach(p => { const ex = lain.kelasJam.find(x => x.kelas === p.kelas); if (ex) ex.jam = p.jam; else lain.kelasJam.push(p); });
+                        sp.jurnal = sp.jurnal.filter(x => x !== row);
+                    }
+                }
+                state.jurnalEditId = null;
+                sp.jurnal.sort(jurnalUrut);
+                persist();
+                renderWorkspace('jurnal-mengajar');
+                showToast('Jurnal diperbarui.');
+                return;
+            }
+
+            let baris = sp.jurnal.find(j => j.date === tgl);
+            if (!baris) {
+                baris = { id: ts() + Math.random().toString(36).slice(2, 6), sem: sp.activeSemester === '2' ? 2 : 1, date: tgl, tp, pert, activity: act, reflection: 'Terlaksana dengan baik', kelasJam: [] };
+                sp.jurnal.push(baris);
+            } else if (act !== baris.activity) {
+                showToast('Tanggal ini sudah punya baris jurnal; hanya kelas & jam yang ditambahkan.');
+            }
+            pilih.forEach(p => {
+                const ada = baris.kelasJam.find(x => x.kelas === p.kelas);
+                if (ada) ada.jam = p.jam; else baris.kelasJam.push(p);
+            });
+            baris.kelasJam.sort((x, y) => x.kelas.localeCompare(y.kelas));
+            sp.jurnal.sort(jurnalUrut);
             persist();
             renderWorkspace('jurnal-mengajar');
-            showToast('Jurnal mengajar ditambahkan!');
+            showToast(`Jurnal ${tgl} diperbarui: ${pilih.length} kelas.`);
+        }
+
+        function jurnalJam(id, ix, nilai) {
+            const sp = getActiveSpace();
+            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
+            if (!item || !item.kelasJam[ix]) return;
+            item.kelasJam[ix].jam = Number(nilai) || 1;
+            persist();
+        }
+
+        function jurnalKeluarKelas(id, ix) {
+            const sp = getActiveSpace();
+            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
+            if (!item) return;
+            item.kelasJam.splice(ix, 1);
+            if (!item.kelasJam.length && !confirm('Tidak ada kelas tersisa. Hapus baris jurnal ini?')) item.kelasJam.push({ kelas: '-', jam: 1 });
+            if (!item.kelasJam.length) sp.jurnal = sp.jurnal.filter(x => x !== item);
+            persist();
+            renderWorkspace('jurnal-mengajar');
+        }
+
+        function jurnalUrut(a, b) {
+            return String(b.date).localeCompare(String(a.date));
+        }
+
+        function jurnalUbah(id, field, value) {
+            const sp = getActiveSpace();
+            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
+            if (!item || item[field] === value) return;
+            item[field] = value;
+            persist();
+        }
+
+        function jurnalHapus(id) {
+            if (!confirm('Hapus jurnal ini?')) return;
+            if (String(state.jurnalEditId) === String(id)) state.jurnalEditId = null;
+            const sp = getActiveSpace();
+            sp.jurnal = (sp.jurnal || []).filter(x => String(x.id) !== String(id));
+            persist();
+            renderWorkspace('jurnal-mengajar');
         }
 
         function exportDocToWord() {
