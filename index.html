@@ -1028,6 +1028,7 @@
 
         const TEACHER_MODULES = [
             { id: 'data-kelas', title: 'Data Kelas Saya', featured: true },
+            { id: 'alokasi-waktu', title: 'Alokasi Waktu (Kalender & Jadwal)', featured: true },
             { id: 'cp-tp', title: 'CP dan TP', featured: true },
             { id: 'atp', title: 'ATP', featured: false },
             { id: 'prota', title: 'Prota', featured: false },
@@ -4257,6 +4258,229 @@
             return `<section class="mb-8">${head}${note}${isi}</section>`;
         }
 
+        // =========================================================================
+        // ALOKASI WAKTU: kalender pendidikan & jadwal pelajaran (upload) -> hari efektif & JP
+        // =========================================================================
+        const ALOK_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        const ALOK_NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        const ALOK_MAKS_BYTE = 1500000;
+
+        function alokasiData(sp) {
+            sp.alokasi = sp.alokasi || {};
+            const sem = sp.activeSemester === '2' ? '2' : '1';
+            if (!sp.alokasi[sem]) {
+                sp.alokasi[sem] = { mulai: '', selesai: '', kalender: null, jadwal: null, hari: {}, libur: [] };
+                ALOK_HARI.forEach(h => { sp.alokasi[sem].hari[h] = { aktif: false, jp: 2 }; });
+            }
+            return { sem, d: sp.alokasi[sem] };
+        }
+
+        function alokasiSet(field, value) {
+            const sp = getActiveSpace();
+            const { d } = alokasiData(sp);
+            d[field] = value;
+            persist();
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function alokasiHariSet(h, field, value) {
+            const sp = getActiveSpace();
+            const { d } = alokasiData(sp);
+            d.hari[h][field] = field === 'aktif' ? !!value : Math.max(0, Number(value) || 0);
+            persist();
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function alokasiTambahLibur() {
+            const sp = getActiveSpace();
+            const { d } = alokasiData(sp);
+            const dari = document.getElementById('al-libur-dari').value;
+            const sampai = document.getElementById('al-libur-sampai').value || dari;
+            const ket = document.getElementById('al-libur-ket').value.trim() || 'Libur (kalender pendidikan)';
+            if (!dari) { showToast('Isi tanggal libur terlebih dahulu.'); return; }
+            if (sampai < dari) { showToast('Tanggal selesai harus setelah tanggal mulai.'); return; }
+            const ada = new Set(d.libur.map(x => x.tgl));
+            let t = new Date(dari + 'T00:00:00');
+            const akhir = new Date(sampai + 'T00:00:00');
+            let n = 0;
+            for (; t <= akhir; t.setDate(t.getDate() + 1)) {
+                const tgl = alokasiYmd(t);
+                if (!ada.has(tgl)) { d.libur.push({ tgl, ket }); n++; }
+            }
+            d.libur.sort((a, b) => a.tgl.localeCompare(b.tgl));
+            persist();
+            renderWorkspace('alokasi-waktu');
+            showToast(`${n} hari libur ditambahkan.`);
+        }
+
+        function alokasiHapusLibur(tgl) {
+            const sp = getActiveSpace();
+            const { d } = alokasiData(sp);
+            d.libur = d.libur.filter(x => x.tgl !== tgl);
+            persist();
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function alokasiYmd(t) {
+            const pad = n => String(n).padStart(2, '0');
+            return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+        }
+
+        function alokasiUpload(ev, kunci) {
+            const file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            if (file.size > ALOK_MAKS_BYTE) { showToast('File terlalu besar (maks. 1,5 MB). Perkecil gambar atau gunakan PDF yang lebih kecil.'); ev.target.value = ''; return; }
+            const reader = new FileReader();
+            reader.onload = () => {
+                const sp = getActiveSpace();
+                const { d } = alokasiData(sp);
+                d[kunci] = { name: file.name, type: file.type, dataUrl: reader.result };
+                persist();
+                renderWorkspace('alokasi-waktu');
+                showToast('Berkas diunggah.');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function alokasiHapusBerkas(kunci) {
+            if (!confirm('Hapus berkas ini?')) return;
+            const sp = getActiveSpace();
+            const { d } = alokasiData(sp);
+            d[kunci] = null;
+            persist();
+            renderWorkspace('alokasi-waktu');
+        }
+
+        // Hitung hari efektif, hari pelajaran Bahasa Inggris, dan JP per bulan
+        function hitungAlokasi(sp, d) {
+            if (!d.mulai || !d.selesai) return null;
+            const a = new Date(d.mulai + 'T00:00:00');
+            const b = new Date(d.selesai + 'T00:00:00');
+            if (isNaN(a) || isNaN(b) || b < a) return { error: 'Tanggal selesai harus setelah tanggal mulai.' };
+            const liburSet = new Set((d.libur || []).map(x => x.tgl));
+            const sabtuAktif = !!(d.hari && d.hari.Sabtu && d.hari.Sabtu.aktif);
+            const tot = { kalender: 0, akhirPekan: 0, libur: 0, efektif: 0, pelajaran: 0, jp: 0 };
+            const bulan = {};
+            for (let t = new Date(a); t <= b; t.setDate(t.getDate() + 1)) {
+                const ymd = alokasiYmd(t);
+                const bl = ymd.slice(0, 7);
+                const hariNama = ALOK_NAMA_HARI[t.getDay()];
+                bulan[bl] = bulan[bl] || { kalender: 0, akhirPekan: 0, libur: 0, efektif: 0, pelajaran: 0, jp: 0 };
+                tot.kalender++; bulan[bl].kalender++;
+                if (t.getDay() === 0 || (t.getDay() === 6 && !sabtuAktif)) { tot.akhirPekan++; bulan[bl].akhirPekan++; continue; }
+                if (liburSet.has(ymd)) { tot.libur++; bulan[bl].libur++; continue; }
+                tot.efektif++; bulan[bl].efektif++;
+                const h = d.hari && d.hari[hariNama];
+                if (h && h.aktif) {
+                    tot.pelajaran++; bulan[bl].pelajaran++;
+                    tot.jp += Number(h.jp) || 0; bulan[bl].jp += Number(h.jp) || 0;
+                }
+            }
+            return { tot, bulan };
+        }
+
+        function renderAlokasiWaktu(sp) {
+            const { sem, d } = alokasiData(sp);
+            const hasil = hitungAlokasi(sp, d);
+            const tps = getGradeTps(sp, sp.activeGrade).filter(t => String(t.sem) === sem);
+            const jpKurikulum = tps.reduce((a, t) => a + (Number(t.jp) || 0), 0);
+            const berkas = (kunci, label) => {
+                const f = d[kunci];
+                return `<div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2">
+                    <p class="text-xs font-extrabold text-navy">${label}</p>
+                    ${f ? `<div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="font-bold">${escEd(f.name)}</span>
+                        <a href="${f.dataUrl}" target="_blank" download="${escEd(f.name)}" class="text-royal font-extrabold hover:underline">Lihat / Unduh</a>
+                        <button type="button" onclick="alokasiHapusBerkas('${kunci}')" class="no-print text-red-600 font-bold hover:underline">Hapus</button></div>
+                        ${f.type && f.type.startsWith('image/') ? `<img src="${f.dataUrl}" alt="${escEd(label)}" class="max-h-48 rounded-lg border border-slate-200">` : ''}`
+                    : '<p class="text-xs text-slate-500">Belum ada berkas.</p>'}
+                    <label class="no-print inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬆ Unggah JPG / PNG / PDF
+                        <input type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="alokasiUpload(event,'${kunci}')">
+                    </label>
+                </div>`;
+            };
+            const hariBaris = ALOK_HARI.map(h => {
+                const x = d.hari[h] || { aktif: false, jp: 2 };
+                return `<div class="flex flex-wrap items-center gap-2 text-xs">
+                    <label class="flex items-center gap-1.5 w-24 font-bold cursor-pointer"><input type="checkbox" ${x.aktif ? 'checked' : ''} onchange="alokasiHariSet('${h}','aktif',this.checked)"> ${h}</label>
+                    <span class="text-slate-600">JP</span>
+                    <input type="number" min="0" max="10" value="${x.jp}" onchange="alokasiHariSet('${h}','jp',this.value)" class="w-16 border border-slate-300 rounded-lg px-2 py-1 bg-white">
+                </div>`;
+            }).join('');
+            const kartu = (judul, nilai, warna) => `<div class="rounded-2xl p-3 border ${warna}"><p class="text-[10px] font-extrabold uppercase tracking-wider opacity-80">${judul}</p><p class="text-xl font-black">${nilai}</p></div>`;
+            let hasilHtml = '<p class="text-sm text-slate-500">Isi tanggal mulai dan selesai semester untuk menghitung hari efektif.</p>';
+            if (hasil && hasil.error) hasilHtml = `<p class="text-sm text-red-600 font-bold">${hasil.error}</p>`;
+            else if (hasil) {
+                const t = hasil.tot;
+                const selisih = t.jp - jpKurikulum;
+                hasilHtml = `
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        ${kartu('Hari kalender', t.kalender, 'bg-slate-50 border-slate-200 text-slate-800')}
+                        ${kartu('Libur (kalender)', t.libur, 'bg-rose-50 border-rose-200 text-rose-800')}
+                        ${kartu('Akhir pekan', t.akhirPekan, 'bg-slate-100 border-slate-200 text-slate-700')}
+                        ${kartu('Hari efektif sekolah', t.efektif, 'bg-emerald-50 border-emerald-200 text-emerald-800')}
+                        ${kartu('Hari pelajaran Inggris', t.pelajaran, 'bg-indigo-50 border-indigo-200 text-indigo-800')}
+                        ${kartu('JP tersedia', t.jp, 'bg-sky-50 border-sky-200 text-sky-800')}
+                        ${kartu('JP kurikulum', jpKurikulum, 'bg-amber-50 border-amber-200 text-amber-900')}
+                        ${kartu('Selisih JP', (selisih >= 0 ? '+' : '') + selisih, selisih >= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800')}
+                    </div>
+                    <p class="text-[11px] text-slate-600 mt-2">Selisih positif berarti JP tersedia cukup untuk seluruh TP semester ini (Kelas ${sp.activeGrade}).</p>
+                    <div class="overflow-x-auto mt-3"><table class="doc-table">
+                        <thead><tr><th>Bulan</th><th>Hari kalender</th><th>Akhir pekan</th><th>Libur</th><th>Hari efektif</th><th>Hari pelajaran Inggris</th><th>JP</th></tr></thead>
+                        <tbody>${Object.keys(hasil.bulan).map(bl => {
+                            const r = hasil.bulan[bl];
+                            const nm = new Date(bl + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+                            return `<tr><td class="font-bold">${nm}</td><td class="text-center">${r.kalender}</td><td class="text-center">${r.akhirPekan}</td><td class="text-center">${r.libur}</td><td class="text-center">${r.efektif}</td><td class="text-center">${r.pelajaran}</td><td class="text-center font-bold">${r.jp}</td></tr>`;
+                        }).join('')}</tbody>
+                    </table></div>`;
+            }
+            return `
+                <div class="space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h4 class="font-bold text-navy uppercase text-xs sm:text-sm">Alokasi Waktu • Semester ${sem} • Kelas ${sp.activeGrade}</h4>
+                        <span class="no-print text-[11px] text-slate-500">Berkas kalender & jadwal dari sekolah diunggah sebagai referensi; angka dihitung dari tanggal, libur, dan jadwal di bawah.</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        ${berkas('kalender', '📅 Kalender Pendidikan (dari sekolah)')}
+                        ${berkas('jadwal', '🗓️ Jadwal Pelajaran (dari sekolah)')}
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <p class="text-xs font-extrabold text-navy">1. Rentang semester</p>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <label class="space-y-1"><span class="font-bold">Tanggal mulai</span><input type="date" value="${d.mulai || ''}" onchange="alokasiSet('mulai',this.value)" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
+                                <label class="space-y-1"><span class="font-bold">Tanggal selesai</span><input type="date" value="${d.selesai || ''}" onchange="alokasiSet('selesai',this.value)" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
+                            </div>
+                            <p class="text-xs font-extrabold text-navy pt-2">2. Hari pelajaran Bahasa Inggris (dari jadwal)</p>
+                            <div class="space-y-1.5">${hariBaris}</div>
+                        </div>
+                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <p class="text-xs font-extrabold text-navy">3. Hari libur (dari kalender pendidikan)</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs no-print">
+                                <input type="date" id="al-libur-dari" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white" title="Dari tanggal">
+                                <input type="date" id="al-libur-sampai" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white" title="Sampai tanggal (kosongkan jika satu hari)">
+                                <input type="text" id="al-libur-ket" placeholder="Keterangan (mis. Libur Idul Fitri)" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                            </div>
+                            <button type="button" onclick="alokasiTambahLibur()" class="no-print bg-navy text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">+ Tambah libur</button>
+                            <div class="max-h-56 overflow-y-auto">
+                                ${d.libur.length ? `<table class="doc-table"><thead><tr><th>Tanggal</th><th>Keterangan</th><th class="no-print w-16">Hapus</th></tr></thead><tbody>
+                                    ${d.libur.map(x => `<tr><td class="text-xs font-bold">${x.tgl}</td><td class="text-xs">${escEd(x.ket)}</td><td class="no-print text-center"><button type="button" onclick="alokasiHapusLibur('${x.tgl}')" class="text-red-600 text-[11px] font-bold hover:underline">Hapus</button></td></tr>`).join('')}
+                                </tbody></table>` : '<p class="text-xs text-slate-500">Belum ada hari libur.</p>'}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <p class="text-xs font-extrabold text-navy">4. Hasil perhitungan hari efektif & JP</p>
+                        ${hasilHtml}
+                    </div>
+                </div>`;
+        }
+
+        function cetakModulPdf(id) {
+            openModule(id);
+            setTimeout(() => window.print(), 600);
+        }
+
         function renderWorkspace(modId) {
             const sp = getActiveSpace();
             const r = getActiveRombel(sp);
@@ -4463,6 +4687,11 @@
                             </tbody>
                         </table>
                     `;
+                    break;
+                }
+
+                case 'alokasi-waktu': {
+                    bodyEl.innerHTML = renderAlokasiWaktu(sp);
                     break;
                 }
 
@@ -5043,6 +5272,7 @@
                                         <td class="text-center text-xs font-bold text-mint">✓ Lengkap &amp; Siap</td>
                                         <td class="no-print text-center">
                                             <button type="button" onclick="openModule('${m.id}')" class="text-royal font-extrabold text-xs hover:underline cursor-pointer">Lihat</button>
+                                            ${m.id === 'paket-supervisi' ? `<button type="button" onclick="cetakModulPdf('${m.id}')" class="ml-2 bg-gold hover:bg-amber-400 text-navy font-extrabold text-xs px-2.5 py-1 rounded-lg cursor-pointer">🖨 Cetak PDF</button>` : ''}
                                         </td>
                                     </tr>
                                 `).join('')}
