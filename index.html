@@ -5438,8 +5438,9 @@
             return isNaN(d) ? '-' : JURNAL_HARI[d.getDay()];
         }
 
+        // Urutan tabel = urutan input (yang pertama di atas, berikutnya di bawah)
         function jurnalUrut(a, b) {
-            return String(b.date).localeCompare(String(a.date));
+            return (Number(a.seq) || 0) - (Number(b.seq) || 0);
         }
 
         // Migrasi: entri lama (satu kelas per baris) -> hari + sesi
@@ -5451,7 +5452,8 @@
                 });
                 sp.jurnalV2 = true;
             }
-            (sp.jurnal || []).forEach(j => {
+            (sp.jurnal || []).forEach((j, i) => {
+                if (!j.seq) j.seq = i + 1;
                 if (!Array.isArray(j.kelasJam)) {
                     j.kelasJam = String(j.kelas || '').split(',').map(x => x.trim()).filter(Boolean).map(k => ({ kelas: k, jam: Number(j.jam) || 1 }));
                     delete j.kelas;
@@ -5655,7 +5657,7 @@
                 hari.sesi = hari.sesi.filter(s => pilih.some(p => p.kelas === s.kelas));
             }
             if (!hari) {
-                hari = { id: ts() + Math.random().toString(36).slice(2, 6), date: tgl, sesi: [] };
+                hari = { id: ts() + Math.random().toString(36).slice(2, 6), seq: Date.now() + Math.random(), date: tgl, sesi: [] };
                 sp.jurnal.push(hari);
             }
             pilih.forEach(p => {
