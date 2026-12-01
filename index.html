@@ -5424,6 +5424,25 @@
         // =========================================================================
         // JURNAL MENGAJAR: satu jurnal untuk semua kelas (bisa diedit, berlaku untuk kelas tertentu atau semua)
         // =========================================================================
+        // =========================================================================
+        // JURNAL MENGAJAR (satu hari = satu baris tanggal; tiap sesi = kelas + jam + bab + pertemuan + kegiatan)
+        // Bab, pertemuan, dan kegiatan diambil dari pembelajaran interaktif (sesuai jenjang kelas yang diampu)
+        // =========================================================================
+        const JURNAL_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        const JURNAL_ROMAWI = { '7': 'VII', '8': 'VIII', '9': 'IX' };
+        const JURNAL_ANGKA = { VII: '7', VIII: '8', IX: '9' };
+
+        function jurnalHari(tgl) {
+            if (!tgl) return '-';
+            const d = new Date(tgl + 'T00:00:00');
+            return isNaN(d) ? '-' : JURNAL_HARI[d.getDay()];
+        }
+
+        function jurnalUrut(a, b) {
+            return String(b.date).localeCompare(String(a.date));
+        }
+
+        // Migrasi: entri lama (satu kelas per baris) -> hari + sesi
         function jurnalMigrasi(sp) {
             if (!sp.jurnalV2) {
                 sp.jurnal = sp.jurnal || [];
@@ -5438,110 +5457,171 @@
                     delete j.kelas;
                     delete j.jam;
                 }
+                if (!Array.isArray(j.sesi)) {
+                    j.sesi = (j.kelasJam || []).map(k => ({ id: ts() + Math.random().toString(36).slice(2, 6), kelas: k.kelas, jam: k.jam, tp: j.tp || '-', pert: j.pert ? 'Pertemuan ' + j.pert : '-', activity: j.activity || '', reflection: j.reflection || 'Terlaksana dengan baik' }));
+                    delete j.kelasJam;
+                    delete j.tp;
+                    delete j.pert;
+                    delete j.activity;
+                    delete j.reflection;
+                }
             });
-            sp.jurnal = (sp.jurnal || []).slice().sort(jurnalUrut);
+            sp.jurnal = (sp.jurnal || []).filter(j => (j.sesi || []).length).slice().sort(jurnalUrut);
         }
 
-        function jurnalSemuaTp(sp) {
-            const out = [];
-            ['VII', 'VIII', 'IX'].forEach(g => getGradeTps(sp, g).forEach(t => { if (!out.some(x => x.code === t.code)) out.push(t); }));
-            return out;
+        // Kelas yang diampu -> jenjang belajar ('7','8','9')
+        function jurnalKelasDiampu(sp) {
+            return Object.values(sp.rombels || {}).map(rb => ({
+                label: rb.label || rb.id,
+                grade: String(rb.grade || '').toUpperCase(),
+                key: JURNAL_ANGKA[String(rb.grade || '').toUpperCase()] || ''
+            })).filter(k => k.key);
         }
 
-        const JURNAL_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-        function jurnalHari(tgl) {
-            if (!tgl) return '-';
-            const d = new Date(tgl + 'T00:00:00');
-            return isNaN(d) ? '-' : JURNAL_HARI[d.getDay()];
+        // Bab & pertemuan dari pembelajaran interaktif (dipakai juga oleh editor)
+        function jurnalKurikulum() {
+            return efnEdData || null;
         }
 
-        // Satu baris jurnal = satu tanggal. Kelas & jam ke yang dicentang pada tanggal itu masuk ke baris yang sama.
+        function jurnalInfoPertemuan(g, ci, mi) {
+            const kur = jurnalKurikulum();
+            const ch = kur && kur[g] && kur[g][ci];
+            const m = ch && ch.meetings && ch.meetings[mi];
+            if (!ch || !m) return null;
+            return { tp: ch.title, pert: m.unitTitle, summary: m.summary || '' };
+        }
+
+        function jurnalOpsiBab(kelasKey, sel) {
+            const kur = jurnalKurikulum();
+            if (!kur || !kelasKey) return '<option value="">(memuat)</option>';
+            return (kur[kelasKey] || []).map((c, ci) => `<option value="${kelasKey}|${ci}" ${sel === `${kelasKey}|${ci}` ? 'selected' : ''}>${escEd(c.title)}</option>`).join('');
+        }
+
+        function jurnalOpsiPert(g, ci, sel) {
+            const kur = jurnalKurikulum();
+            const ch = kur && kur[g] && kur[g][ci];
+            if (!ch) return '<option value="">-</option>';
+            return ch.meetings.map((m, mi) => `<option value="${mi}" ${Number(sel) === mi ? 'selected' : ''}>Pertemuan ${mi + 1}: ${escEd(m.unitTitle)}</option>`).join('');
+        }
+
         function renderJurnalGuru(sp) {
             jurnalMigrasi(sp);
-            const kelasList = Object.values(sp.rombels || {}).map(rb => rb.label || rb.id);
+            const kelas = jurnalKelasDiampu(sp);
+            const kelasLabel = kelas.map(k => k.label);
             const filter = state.jurnalFilter || 'SEMUA';
-            const rows = (sp.jurnal || []).filter(j => filter === 'SEMUA' || (j.kelasJam || []).some(x => x.kelas === filter));
-            const tps = jurnalSemuaTp(sp);
-            const editRow = state.jurnalEditId ? (sp.jurnal || []).find(x => String(x.id) === String(state.jurnalEditId)) : null;
-            const tglForm = editRow ? editRow.date : new Date().toISOString().slice(0, 10);
-            const opsiJam = (nilai) => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number(nilai) === n ? 'selected' : ''}>${n}</option>`).join('');
-            const dipilih = (k) => editRow ? editRow.kelasJam.find(x => x.kelas === k) : (k === kelasList[0] ? { jam: 1 } : null);
+            const hariList = (sp.jurnal || []).filter(d => filter === 'SEMUA' || d.sesi.some(s => s.kelas === filter));
+            if (!jurnalKurikulum()) {
+                efnEdRequest(() => renderWorkspace('jurnal-mengajar'));
+            }
+            const editHari = state.jurnalEditId ? (sp.jurnal || []).find(x => String(x.id) === String(state.jurnalEditId)) : null;
+            const tglForm = editHari ? editHari.date : new Date().toISOString().slice(0, 10);
+            const semuaKeyKelas = [...new Set(kelas.map(k => k.key))];
+            const bukaBabUmum = semuaKeyKelas.length ? `${semuaKeyKelas[0]}|0` : '';
+            const jenjangBaris = (k) => k.key;
+            const barisKelas = kelas.map((k, i) => {
+                const sesi = editHari ? editHari.sesi.find(s => s.kelas === k.label) : null;
+                const babSel = sesi && sesi.g ? `${sesi.g}|${sesi.ci}` : `${k.key}|0`;
+                const pertSel = sesi && sesi.mi !== undefined ? sesi.mi : 0;
+                return `
+                <div class="grid grid-cols-[auto_auto_1fr_1fr] items-center gap-2 text-xs">
+                    <label class="flex items-center gap-1.5 font-bold cursor-pointer whitespace-nowrap"><input type="checkbox" class="jn-kelas" value="${escEd(k.label)}" data-jenjang="${k.key}" ${sesi || (!editHari && i === 0) ? 'checked' : ''}> ${escEd(k.label)}</label>
+                    <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-slate-600">jam ke</span><select class="jn-jam border border-slate-300 rounded-lg px-1 py-0.5 bg-white" data-kelas="${escEd(k.label)}">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${Number((sesi && sesi.jam) || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></span>
+                    <select class="jn-bab border border-slate-300 rounded-lg px-2 py-0.5 bg-white min-w-0" data-kelas="${escEd(k.label)}" data-jenjang="${k.key}" onchange="jnPertBaris(this)">${jurnalOpsiBab(k.key, babSel)}</select>
+                    <select class="jn-pert border border-slate-300 rounded-lg px-2 py-0.5 bg-white min-w-0" data-kelas="${escEd(k.label)}">${jurnalOpsiPert(k.key, babSel.split('|')[1], pertSel)}</select>
+                </div>`;
+            }).join('');
             return `
-                <div class="no-print bg-cream-soft border ${editRow ? 'border-amber-400' : 'border-cream-border'} rounded-2xl p-3.5 mb-4 space-y-3">
+                <div class="no-print bg-cream-soft border ${editHari ? 'border-amber-400' : 'border-cream-border'} rounded-2xl p-3.5 mb-4 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <p class="text-xs font-extrabold ${editRow ? 'text-amber-800' : 'text-navy'}">${editRow ? `✏️ Mengedit jurnal tanggal ${editRow.date}` : '+ Tambah jurnal'}</p>
-                        ${editRow ? '<button type="button" onclick="jurnalBatalEdit()" class="text-xs font-bold text-slate-600 hover:underline cursor-pointer">Batal edit</button>' : ''}
+                        <p class="text-xs font-extrabold ${editHari ? 'text-amber-800' : 'text-navy'}">${editHari ? `✏️ Mengedit jurnal tanggal ${editHari.date}` : '+ Tambah jurnal'}</p>
+                        ${editHari ? '<button type="button" onclick="jurnalBatalEdit()" class="text-xs font-bold text-slate-600 hover:underline cursor-pointer">Batal edit</button>' : ''}
                     </div>
+                    ${!jurnalKurikulum() ? '<p class="text-xs text-amber-700 font-bold">⏳ Memuat bab & pertemuan dari pembelajaran interaktif...</p>' : ''}
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <div class="flex items-center gap-2 text-xs"><span class="font-bold">Tanggal</span><input type="date" id="jn-tgl-all" value="${tglForm}" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></div>
-                        <select id="jn-tp" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white">
-                            ${tps.map(t => `<option value="${t.code}" ${editRow && editRow.tp === t.code ? 'selected' : ''}>${t.code} • ${t.chapter}</option>`).join('')}
-                        </select>
-                        <select id="jn-pert" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-white">
-                            ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}" ${editRow ? (Number(editRow.pert) === n ? 'selected' : '') : (n === 1 ? 'selected' : '')}>Pertemuan ${n}</option>`).join('')}
-                        </select>
-                        <input type="text" id="jn-act" value="${escEd(editRow ? editRow.activity : '')}" placeholder="Kegiatan & materi pembelajaran..." class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
+                        <select id="jn-bab-all" onchange="jnBabUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${kelas.length ? kelasLabel.length && semuaKeyKelas.map(kk => jurnalOpsiBab(kk, bukaBabUmum)).join('') : ''}</select>
+                        <select id="jn-pert-all" onchange="jnPertUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${jurnalOpsiPert(semuaKeyKelas[0], 0, 0)}</select>
+                        <input type="text" id="jn-act" value="${escEd(editHari ? '' : '')}" placeholder="Kegiatan (kosong = ikuti pertemuan)" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
                     </div>
-                    <p class="text-[11px] font-bold text-navy">Centang kelas yang mengajar pada tanggal ini, lalu pilih jam ke-nya masing-masing:</p>
-                    <div class="flex flex-wrap gap-x-5 gap-y-2">
-                        ${kelasList.length ? kelasList.map(k => {
-                            const d = dipilih(k);
-                            return `
-                            <div class="flex items-center gap-1.5 text-xs">
-                                <label class="flex items-center gap-1.5 font-bold cursor-pointer"><input type="checkbox" class="jn-kelas" value="${escEd(k)}" ${d ? 'checked' : ''}> ${escEd(k)}</label>
-                                <span class="text-slate-600">jam ke</span>
-                                <select class="jn-jam border border-slate-300 rounded-lg px-1.5 py-0.5 bg-white" data-kelas="${escEd(k)}">${opsiJam(d ? d.jam : 1)}</select>
-                            </div>`;
-                        }).join('') : '<p class="text-xs text-red-600">Belum ada kelas. Tambah kelas di menu Data Kelas Saya.</p>'}
-                    </div>
+                    <p class="text-[11px] font-bold text-navy">Centang kelas yang mengajar pada tanggal ini. Pilih jam ke, bab, dan pertemuan untuk tiap kelas. Isian atas otomatis terisi ke kelas yang dicentang.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">${barisKelas || '<p class="text-xs text-red-600">Belum ada kelas. Tambah kelas di menu Data Kelas Saya.</p>'}</div>
                     <div class="flex justify-end">
-                        <button type="button" onclick="addTeacherJournal(event)" class="${editRow ? 'bg-amber-600 hover:bg-amber-700' : 'bg-navy'} text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">${editRow ? '💾 Simpan Perubahan' : '+ Tambah Jurnal'}</button>
+                        <button type="button" onclick="addTeacherJournal(event)" class="${editHari ? 'bg-amber-600 hover:bg-amber-700' : 'bg-navy'} text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">${editHari ? '💾 Simpan Perubahan' : '+ Tambah Jurnal'}</button>
                     </div>
                 </div>
                 <div class="no-print flex flex-wrap items-center gap-2 mb-3 text-xs font-bold text-navy">
                     <span>Tampilkan kelas:</span>
                     <select onchange="state.jurnalFilter=this.value; renderWorkspace('jurnal-mengajar');" class="border border-slate-300 rounded-xl px-2 py-1 bg-white">
                         <option value="SEMUA" ${filter === 'SEMUA' ? 'selected' : ''}>Semua kelas</option>
-                        ${kelasList.map(k => `<option value="${escEd(k)}" ${filter === k ? 'selected' : ''}>${escEd(k)}</option>`).join('')}
+                        ${kelasLabel.map(k => `<option value="${escEd(k)}" ${filter === k ? 'selected' : ''}>${escEd(k)}</option>`).join('')}
                     </select>
                     <span class="text-slate-500">Kegiatan & refleksi bisa diklik untuk diedit langsung.</span>
                 </div>
                 <div class="overflow-x-auto"><table class="doc-table">
                     <thead><tr>
-                        <th class="w-8">No</th><th class="w-24">Hari &amp; Tanggal</th><th class="w-44">Kelas &amp; Jam Ke</th>
-                        <th class="w-44">Kode TP</th><th class="w-56">Pertemuan</th>
-                        <th style="min-width:16rem">Kegiatan Pembelajaran</th><th class="w-40">Refleksi</th><th class="w-24 no-print">Aksi</th>
+                        <th class="w-8">No</th><th class="w-24">Hari &amp; Tanggal</th><th class="w-24">Kelas</th><th class="w-16">Jam</th>
+                        <th class="w-56">Bab (TP)</th><th class="w-56">Pertemuan</th>
+                        <th style="min-width:14rem">Kegiatan Pembelajaran</th><th class="w-40">Refleksi</th><th class="w-24 no-print">Aksi</th>
                     </tr></thead>
                     <tbody>
-                        ${rows.length ? rows.map((j, idx) => `
-                            <tr class="${editRow && editRow.id === j.id ? 'bg-amber-50' : ''}">
-                                <td class="text-center">${idx + 1}</td>
-                                <td class="align-top"><div class="text-[11px] font-black text-indigo-800 leading-tight">${jurnalHari(j.date)}</div><input type="date" value="${j.date || ''}" onchange="jurnalUbah('${j.id}','date',this.value); this.previousElementSibling.textContent=jurnalHari(this.value);" class="w-full border-0 bg-transparent text-[11px] font-bold p-0"></td>
-                                <td class="align-top">${(j.kelasJam || []).map((x, ix) => `
-                                    <div class="flex items-center gap-1 text-xs py-0.5">
-                                        <span class="font-bold">${escEd(x.kelas)}</span>
-                                        <span class="text-slate-600">jam ke ${x.jam}</span>
-                                        <button type="button" onclick="jurnalKeluarKelas('${j.id}',${ix})" class="no-print ml-auto text-red-600 hover:underline text-[11px] font-bold cursor-pointer" title="Keluarkan kelas dari baris ini">×</button>
-                                    </div>`).join('')}</td>
-                                <td class="text-sm font-bold align-top">${escEd(j.tp || '-')}</td>
-                                <td class="text-sm align-top">Pertemuan ${escEd(j.pert || 1)}</td>
-                                <td><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em]" onblur="jurnalUbah('${j.id}','activity',this.innerText.trim())">${escEd(j.activity || '')}</div></td>
-                                <td><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em] text-xs" onblur="jurnalUbah('${j.id}','reflection',this.innerText.trim())">${escEd(j.reflection || 'Terlaksana dengan baik')}</div></td>
-                                <td class="text-center no-print align-top">
+                        ${hariList.length ? hariList.map((d, idx) => {
+                            const sesi = d.sesi.filter(s => filter === 'SEMUA' || s.kelas === filter);
+                            return sesi.map((s, si) => `
+                            <tr class="${editHari && editHari.id === d.id ? 'bg-amber-50' : ''} ${si === 0 ? 'border-t-4 border-slate-300' : ''}">
+                                ${si === 0 ? `<td rowspan="${sesi.length}" class="text-center align-top font-bold">${idx + 1}</td>
+                                <td rowspan="${sesi.length}" class="align-top"><div class="text-[11px] font-black text-indigo-800 leading-tight">${jurnalHari(d.date)}</div><input type="date" value="${d.date || ''}" onchange="jurnalUbahTgl('${d.id}',this.value)" class="w-full border-0 bg-transparent text-[11px] font-bold p-0"></td>` : ''}
+                                <td class="align-top text-xs font-bold">${escEd(s.kelas)}<button type="button" onclick="jurnalHapusSesi('${d.id}','${s.id}')" class="no-print ml-1 text-red-600 text-[11px] font-bold cursor-pointer" title="Hapus sesi ini">×</button></td>
+                                <td class="align-top text-xs">${escEd(s.jam)}</td>
+                                <td class="align-top text-xs font-bold">${escEd(s.tp || '-')}</td>
+                                <td class="align-top text-xs">${escEd(s.pert || '-')}</td>
+                                <td class="align-top"><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em]" onblur="jurnalUbahSesi('${d.id}','${s.id}','activity',this.innerText.trim())">${escEd(s.activity || '')}</div></td>
+                                <td class="align-top"><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em] text-xs" onblur="jurnalUbahSesi('${d.id}','${s.id}','reflection',this.innerText.trim())">${escEd(s.reflection || 'Terlaksana dengan baik')}</div></td>
+                                ${si === 0 ? `<td rowspan="${sesi.length}" class="text-center no-print align-top">
                                     <div class="flex flex-col gap-1 items-center">
-                                        <button type="button" onclick="jurnalMulaiEdit('${j.id}')" class="w-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">✏️ Edit</button>
-                                        <button type="button" onclick="jurnalHapus('${j.id}')" class="w-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">🗑 Hapus</button>
+                                        <button type="button" onclick="jurnalMulaiEdit('${d.id}')" class="w-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">✏️ Edit</button>
+                                        <button type="button" onclick="jurnalHapus('${d.id}')" class="w-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">🗑 Hapus</button>
                                     </div>
-                                </td>
-                            </tr>`).join('') : '<tr><td colspan="8" class="text-center text-slate-500">Belum ada jurnal.</td></tr>'}
+                                </td>` : ''}
+                            </tr>`).join('');
+                        }).join('') : '<tr><td colspan="9" class="text-center text-slate-500">Belum ada jurnal.</td></tr>'}
                     </tbody>
                 </table></div>`;
+        }
+
+        function jnBabUmum(nilai) {
+            const [g, ci] = String(nilai).split('|');
+            document.querySelectorAll('.jn-kelas:checked').forEach(c => {
+                const bab = document.querySelector(`.jn-bab[data-kelas="${CSS.escape(c.value)}"]`);
+                if (!bab || bab.dataset.jenjang !== g) return;
+                bab.value = nilai;
+                jnPertBaris(bab);
+            });
+            const pertUmum = document.getElementById('jn-pert-all');
+            if (pertUmum) pertUmum.innerHTML = jurnalOpsiPert(g, ci, 0);
+        }
+
+        function jnPertUmum(mi) {
+            const [g, ci] = String(document.getElementById('jn-bab-all').value).split('|');
+            document.querySelectorAll('.jn-kelas:checked').forEach(c => {
+                const bab = document.querySelector(`.jn-bab[data-kelas="${CSS.escape(c.value)}"]`);
+                const pert = document.querySelector(`.jn-pert[data-kelas="${CSS.escape(c.value)}"]`);
+                if (!bab || !pert || bab.value !== `${g}|${ci}`) return;
+                pert.value = mi;
+            });
+        }
+
+        // Ganti bab pada satu kelas: daftar pertemuan mengikuti bab itu
+        function jnPertBaris(babEl) {
+            const kelas = babEl.dataset.kelas;
+            const [g, ci] = String(babEl.value).split('|');
+            const pert = document.querySelector(`.jn-pert[data-kelas="${CSS.escape(kelas)}"]`);
+            if (pert) pert.innerHTML = jurnalOpsiPert(g, ci, 0);
         }
 
         function jurnalMulaiEdit(id) {
             state.jurnalEditId = id;
             renderWorkspace('jurnal-mengajar');
-            const f = document.getElementById('jn-act');
+            const f = document.getElementById('jn-tgl-all');
             if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
 
@@ -5550,92 +5630,87 @@
             renderWorkspace('jurnal-mengajar');
         }
 
-        // Simpan: tambah baru, atau perbarui baris yang sedang diedit
+        // Simpan: kelas yang dicentang pada tanggal yang sama masuk ke hari yang sama (sesi per kelas & jam)
         function addTeacherJournal(e) {
             if (e) e.preventDefault();
             const sp = getActiveSpace();
             jurnalMigrasi(sp);
             const tgl = document.getElementById('jn-tgl-all').value || new Date().toISOString().slice(0, 10);
-            const act = document.getElementById('jn-act').value.trim();
-            const pilih = Array.from(document.querySelectorAll('.jn-kelas:checked')).map(c => ({
-                kelas: c.value,
-                jam: Number((document.querySelector(`.jn-jam[data-kelas="${CSS.escape(c.value)}"]`) || {}).value) || 1
-            }));
+            const actUmum = document.getElementById('jn-act').value.trim();
+            const pilih = Array.from(document.querySelectorAll('.jn-kelas:checked')).map(c => {
+                const q = (sel) => document.querySelector(`${sel}[data-kelas="${CSS.escape(c.value)}"]`);
+                const [g, ci] = String((q('.jn-bab') || {}).value || '').split('|');
+                const mi = Number((q('.jn-pert') || {}).value || 0);
+                return { kelas: c.value, jam: Number((q('.jn-jam') || {}).value) || 1, g, ci: Number(ci), mi };
+            });
             if (!pilih.length) { showToast('Centang minimal satu kelas.'); return; }
-            if (!act) { showToast('Isi kegiatan pembelajaran terlebih dahulu.'); return; }
-            const tp = document.getElementById('jn-tp').value;
-            const pert = Number(document.getElementById('jn-pert').value) || 1;
+            if (pilih.some(p => !p.g || isNaN(p.ci))) { showToast('Pilih bab untuk setiap kelas yang dicentang.'); return; }
 
-            if (state.jurnalEditId) {
-                const row = sp.jurnal.find(x => String(x.id) === String(state.jurnalEditId));
-                if (row) {
-                    row.date = tgl; row.tp = tp; row.pert = pert; row.activity = act;
-                    row.kelasJam = pilih.slice().sort((x, y) => x.kelas.localeCompare(y.kelas));
-                    const lain = sp.jurnal.find(x => x !== row && x.date === tgl);
-                    if (lain) {
-                        pilih.forEach(p => { const ex = lain.kelasJam.find(x => x.kelas === p.kelas); if (ex) ex.jam = p.jam; else lain.kelasJam.push(p); });
-                        sp.jurnal = sp.jurnal.filter(x => x !== row);
-                    }
-                }
-                state.jurnalEditId = null;
-                sp.jurnal.sort(jurnalUrut);
-                persist();
-                renderWorkspace('jurnal-mengajar');
-                showToast('Jurnal diperbarui.');
-                return;
+            const editId = state.jurnalEditId;
+            let hari = editId ? sp.jurnal.find(x => String(x.id) === String(editId)) : sp.jurnal.find(x => x.date === tgl);
+            if (editId && hari) {
+                hari.date = tgl;
+                const lain = sp.jurnal.find(x => x !== hari && x.date === tgl);
+                if (lain) { lain.sesi = lain.sesi.concat(hari.sesi); sp.jurnal = sp.jurnal.filter(x => x !== hari); hari = lain; }
+                hari.sesi = hari.sesi.filter(s => pilih.some(p => p.kelas === s.kelas));
             }
-
-            let baris = sp.jurnal.find(j => j.date === tgl);
-            if (!baris) {
-                baris = { id: ts() + Math.random().toString(36).slice(2, 6), sem: sp.activeSemester === '2' ? 2 : 1, date: tgl, tp, pert, activity: act, reflection: 'Terlaksana dengan baik', kelasJam: [] };
-                sp.jurnal.push(baris);
-            } else if (act !== baris.activity) {
-                showToast('Tanggal ini sudah punya baris jurnal; hanya kelas & jam yang ditambahkan.');
+            if (!hari) {
+                hari = { id: ts() + Math.random().toString(36).slice(2, 6), date: tgl, sesi: [] };
+                sp.jurnal.push(hari);
             }
             pilih.forEach(p => {
-                const ada = baris.kelasJam.find(x => x.kelas === p.kelas);
-                if (ada) ada.jam = p.jam; else baris.kelasJam.push(p);
+                const info = jurnalInfoPertemuan(p.g, p.ci, p.mi);
+                let s = hari.sesi.find(x => x.kelas === p.kelas && Number(x.jam) === p.jam) || (editId ? hari.sesi.find(x => x.kelas === p.kelas) : null);
+                if (!s) {
+                    s = { id: ts() + Math.random().toString(36).slice(2, 6), kelas: p.kelas, jam: p.jam, activity: '', reflection: 'Terlaksana dengan baik' };
+                    hari.sesi.push(s);
+                }
+                s.jam = p.jam;
+                s.g = p.g; s.ci = p.ci; s.mi = p.mi;
+                s.tp = info ? info.tp : '-';
+                s.pert = info ? 'Pertemuan ' + (p.mi + 1) + ': ' + info.pert : '-';
+                if (actUmum) s.activity = actUmum;
+                else if (!s.activity && info) s.activity = info.summary || info.pert;
             });
-            baris.kelasJam.sort((x, y) => x.kelas.localeCompare(y.kelas));
+            hari.sesi.sort((x, y) => x.kelas.localeCompare(y.kelas) || Number(x.jam) - Number(y.jam));
+            state.jurnalEditId = null;
             sp.jurnal.sort(jurnalUrut);
             persist();
             renderWorkspace('jurnal-mengajar');
-            showToast(`Jurnal ${tgl} diperbarui: ${pilih.length} kelas.`);
+            showToast(editId ? 'Jurnal diperbarui.' : `Jurnal ${tgl}: ${pilih.length} sesi kelas disimpan.`);
         }
 
-        function jurnalJam(id, ix, nilai) {
+        function jurnalUbahTgl(id, nilai) {
             const sp = getActiveSpace();
-            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
-            if (!item || !item.kelasJam[ix]) return;
-            item.kelasJam[ix].jam = Number(nilai) || 1;
-            persist();
-        }
-
-        function jurnalKeluarKelas(id, ix) {
-            const sp = getActiveSpace();
-            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
-            if (!item) return;
-            item.kelasJam.splice(ix, 1);
-            if (!item.kelasJam.length && !confirm('Tidak ada kelas tersisa. Hapus baris jurnal ini?')) item.kelasJam.push({ kelas: '-', jam: 1 });
-            if (!item.kelasJam.length) sp.jurnal = sp.jurnal.filter(x => x !== item);
+            const h = (sp.jurnal || []).find(x => String(x.id) === String(id));
+            if (!h) return;
+            h.date = nilai;
+            sp.jurnal.sort(jurnalUrut);
             persist();
             renderWorkspace('jurnal-mengajar');
         }
 
-        function jurnalUrut(a, b) {
-            return String(b.date).localeCompare(String(a.date));
-        }
-
-        function jurnalUbah(id, field, value) {
+        function jurnalUbahSesi(hariId, sesiId, field, nilai) {
             const sp = getActiveSpace();
-            const item = (sp.jurnal || []).find(x => String(x.id) === String(id));
-            if (!item || item[field] === value) return;
-            item[field] = value;
+            const h = (sp.jurnal || []).find(x => String(x.id) === String(hariId));
+            const s = h && h.sesi.find(x => String(x.id) === String(sesiId));
+            if (!s || s[field] === nilai) return;
+            s[field] = nilai;
             persist();
         }
 
+        function jurnalHapusSesi(hariId, sesiId) {
+            const sp = getActiveSpace();
+            const h = (sp.jurnal || []).find(x => String(x.id) === String(hariId));
+            if (!h) return;
+            h.sesi = h.sesi.filter(x => String(x.id) !== String(sesiId));
+            if (!h.sesi.length) sp.jurnal = sp.jurnal.filter(x => x !== h);
+            persist();
+            renderWorkspace('jurnal-mengajar');
+        }
+
         function jurnalHapus(id) {
-            if (!confirm('Hapus jurnal ini?')) return;
+            if (!confirm('Hapus seluruh jurnal pada tanggal ini?')) return;
             if (String(state.jurnalEditId) === String(id)) state.jurnalEditId = null;
             const sp = getActiveSpace();
             sp.jurnal = (sp.jurnal || []).filter(x => String(x.id) !== String(id));
