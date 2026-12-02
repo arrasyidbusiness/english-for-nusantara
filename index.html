@@ -34,7 +34,7 @@
     <script src="https://unpkg.com/lucide@latest" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js';s.onload=function(){window.safeIcons&&window.safeIcons();};document.head.appendChild(s);"></script>
     <script>
         // Aman dipanggil walau library ikon belum/gagal dimuat (tampilan lain tetap berjalan)
-        window.safeIcons = function () { try { if (window.lucide && lucide.createIcons) safeIcons(); } catch (e) {} };
+        window.safeIcons = function () { try { if (window.lucide && lucide.createIcons) lucide.createIcons(); } catch (e) {} };
         window.addEventListener('load', function () { window.safeIcons(); });
     </script>
     <script>
@@ -160,9 +160,20 @@
         .ma-doc .ma-line { border-bottom: 1px dotted #475569; height: 22px; }
         .ma-doc .ma-box { border: 1px solid #94A3B8; padding: 8px 10px; border-radius: 4px; background: #F8FAFC; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .ma-break { page-break-before: always; break-before: page; height: 0; }
+        /* Presensi: judul P1..P30 & kolom nama tetap terlihat saat digulir */
+        .presensi-box { overflow: auto; max-height: 72vh; }
+        .presensi-box table { border-collapse: separate; border-spacing: 0; }
+        .presensi-box thead th { position: sticky; top: 0; z-index: 30; background: #f1f5f9; }
+        .presensi-box thead th.sticky { z-index: 45; }
+        .presensi-box tbody td.sticky { z-index: 20; }
+        @media print { .presensi-box { overflow: visible !important; max-height: none !important; } }
         @media print {
             body { background: #FFFFFF !important; }
             .no-print { display: none !important; }
+            .print-expand { max-height: none !important; overflow: visible !important; }
+            .print-expand table { page-break-inside: auto; }
+            .print-expand tr { page-break-inside: avoid; }
+            .print-expand thead { display: table-header-group; }
             .print-sheet {
                 box-shadow: none !important;
                 border: none !important;
@@ -1256,7 +1267,7 @@
             ],
             'IX': [
                 {
-                    code: 'TP 9.1', sem: 1, jp: 20, chapter: 'Chapter 1: Exploring Fauna of Indonesia',
+                    code: 'TP 9.1', sem: 1, jp: 22, chapter: 'Chapter 1: Exploring Fauna of Indonesia',
                     tp: 'Mengidentifikasi informasi rinci dan menyusun teks deskriptif satwa endemik Indonesia menggunakan Passive Voice.',
                     materi: 'Descriptive Text (Fauna), Passive Voice (is/are + V3), Specific Adjectives, Subject-Verb Agreement',
                     teacherNote: 'Perhatikan pola Passive Voice: Subject + is/are + Verb-3 (contoh: Bekantan is found in Kalimantan).',
@@ -1276,7 +1287,7 @@
                     }
                 },
                 {
-                    code: 'TP 9.2', sem: 1, jp: 22, chapter: 'Chapter 2: Taking Care of Yourself',
+                    code: 'TP 9.2', sem: 1, jp: 22, chapter: 'Chapter 2: Taking Trips',
                     tp: 'Memahami instruksi dan menyusun teks prosedur menjaga kesehatan fisik dan mental menggunakan Imperatives & Sequence Adverbs.',
                     materi: 'Procedure Text (Healthy Habits), Imperative Sentences, Sequence Adverbs (First, Next, Then, Finally)',
                     teacherNote: 'Gunakan kata penghubung urutan langkah: First, Next, Then, After that, Finally.',
@@ -1316,7 +1327,7 @@
                     }
                 },
                 {
-                    code: 'TP 9.4', sem: 2, jp: 28, chapter: 'Chapter 4: Upcycling Used Material',
+                    code: 'TP 9.4', sem: 2, jp: 20, chapter: 'Chapter 4: Upcycling Used Materials',
                     tp: 'Menjelaskan hubungan sebab-akibat dan menyusun laporan proyek daur ulang menggunakan Present Passive Voice.',
                     materi: 'Report & Procedure Text (Upcycling), Cause & Effect (because, so, therefore), Present Passive Voice',
                     teacherNote: 'Upcycling mengubah barang bekas menjadi produk bernilai guna lebih tinggi.',
@@ -1336,7 +1347,7 @@
                     }
                 },
                 {
-                    code: 'TP 9.5', sem: 2, jp: 28, chapter: 'Chapter 5: Digital Life',
+                    code: 'TP 9.5', sem: 2, jp: 20, chapter: 'Chapter 5: Digital Life',
                     tp: 'Menyatakan pendapat, persetujuan, dan ketidaksetujuan tentang literasi digital dan keamanan berinternet.',
                     materi: 'Information Report & Opinion Text, Expressing Agreement/Disagreement, Digital Safety',
                     teacherNote: 'Gunakan ungkapan santun seperti In my opinion, I agree that, dan I respectfully disagree.',
@@ -4152,6 +4163,162 @@
             return `<div class="overflow-x-auto"><table class="doc-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
         }
 
+        // =========================================================================
+        // PROTA & PROMES: disinkronkan dengan keterangan alokasi waktu (tanggal pertemuan sebenarnya)
+        // 8 pertemuan materi per bab + 2-3 pertemuan ulangan harian / STS (sisa JP bab)
+        // =========================================================================
+        const PROMES_JENIS = {
+            materi: 'Materi', uh: 'Ulangan Harian', pb: 'Pembahasan UH', sts: 'Penilaian Tengah Semester (STS)', pbSts: 'Pembahasan STS',
+            sas: 'Penilaian Akhir Semester (SAS)', pbSas: 'Pembahasan SAS', remedial: 'Remedial sampai pembagian rapor', cadangan: 'Penguatan / cadangan'
+        };
+
+        function renderPromesKeterangan(sp) {
+            const isFull = sp.activeSemester === 'ALL';
+            const semLabel = isFull ? '1 & 2 (Full 1 Tahun)' : (sp.activeSemester === '2' ? '2' : '1');
+            if (!efnEdData) efnEdRequest(() => renderWorkspace('promes'));
+            const k = keteranganAktif(sp);
+            if (!k) return '<p class="text-sm text-slate-500">Keterangan alokasi belum tersedia. Buka menu Alokasi Waktu dan pastikan tanggal semester sudah terisi.</p>';
+            const tpsAll = getGradeTps(sp, k.grade || sp.activeGrade);
+            const gKey = JURNAL_ANGKA[String(k.grade || sp.activeGrade).toUpperCase()] || '';
+            const sesiPeta = {};
+            k.sesi.forEach(x => { sesiPeta[x.tgl] = x; });
+            const judulMateri = x => {
+                const idx = tpsAll.findIndex(t => t.code === x.kode);
+                const m = efnEdData && efnEdData[gKey] && efnEdData[gKey][idx] && efnEdData[gKey][idx].meetings && efnEdData[gKey][idx].meetings[(x.pert || 1) - 1];
+                return m ? m.unitTitle : `Materi pertemuan ${x.pert || ''}`;
+            };
+            let html = '';
+            let bulanAktif = '';
+            let no = 0, subJp = 0, subPert = 0;
+            const tutupBulan = () => bulanAktif ? `<tr class="bg-slate-100 font-bold"><td colspan="8" class="text-right">Jumlah ${bulanAktif}</td><td class="text-center">${subPert} pert.</td><td class="text-center">${subJp} JP</td><td></td></tr>` : '';
+            let agendaAkhir = null;
+            k.harian.forEach(h => {
+                const bulan = new Date(h.tgl + 'T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+                if (h.status === 'akhirPekan' && agendaAkhir) return;
+                if (h.status === 'agenda') {
+                    if (!agendaAkhir || agendaAkhir.ket !== h.ket) {
+                        agendaAkhir = { tgl: h.tgl, minggu: h.minggu, ket: h.ket, sampai: h.tgl, bulan };
+                        if (bulan !== bulanAktif) { html += tutupBulan(); bulanAktif = bulan; subJp = 0; subPert = 0; html += `<tr class="bg-indigo-100"><td colspan="11" class="font-extrabold text-indigo-900">${bulan.toUpperCase()}</td></tr>`; }
+                        html += `<tr class="bg-amber-50 text-amber-900 italic" data-agenda><td></td><td>Minggu ${h.minggu}</td><td colspan="8">${fmtTglPendek(h.tgl)} – <span data-sampai>${fmtTglPendek(h.tgl)}</span> • ${escEd(h.ket)} (tanpa pertemuan)</td><td></td></tr>`;
+                    } else {
+                        agendaAkhir.sampai = h.tgl;
+                        html = html.replace(/(<tr class="bg-amber-50[^>]*data-agenda>[\s\S]*?<span data-sampai>)[^<]*(<\/span>)/, `$1${fmtTglPendek(h.tgl)}$2`);
+                    }
+                    return;
+                }
+                agendaAkhir = null;
+                if (h.status !== 'pelajaran') return;
+                const x = sesiPeta[h.tgl];
+                if (!x) return;
+                if (bulan !== bulanAktif) { html += tutupBulan(); bulanAktif = bulan; subJp = 0; subPert = 0; html += `<tr class="bg-indigo-100"><td colspan="11" class="font-extrabold text-indigo-900">${bulan.toUpperCase()}</td></tr>`; }
+                no++; subJp += x.jp; subPert++;
+                const materi = x.jenis === 'materi';
+                const isCadangan = x.jenis === 'cadangan';
+                const judul = materi ? judulMateri(x) : (x.label || PROMES_JENIS[x.jenis]);
+                const warna = materi ? '' : (isCadangan ? 'bg-amber-50/70' : 'bg-rose-50');
+                const badgeJenis = materi
+                    ? 'Materi'
+                    : (isCadangan
+                        ? `<span class="font-bold text-amber-800">${escEd(x.label || PROMES_JENIS.cadangan)}</span>`
+                        : `<span class="font-extrabold text-rose-700">${escEd(PROMES_JENIS[x.jenis] || x.label)}</span>`);
+                html += `<tr class="${warna}">
+                    <td class="text-center">${no}</td><td>Minggu ${x.minggu}</td><td class="font-bold">${fmtTglPendek(x.tgl)}</td><td>${x.hari}</td>
+                    <td class="font-bold">${x.kode || '-'}</td><td>${escEd(x.bab || '-')}</td><td class="text-center">${materi ? 'P' + x.pert : '-'}</td>
+                    <td>${escEd(judul)}</td><td>${badgeJenis}</td>
+                    <td class="text-center">${x.jp}</td><td></td></tr>`;
+            });
+            html += tutupBulan();
+            const ringkas = Object.keys(k.tp).map(code => {
+                const x = k.tp[code];
+                const materi = x.sesi.filter(z => z.jenis === 'materi').length;
+                const ulangan = x.sesi.filter(z => ['uh', 'pb'].includes(z.jenis)).length;
+                const penguatan = x.sesi.filter(z => z.jenis === 'cadangan').length;
+                return `<tr><td class="font-bold">${code}</td><td>${escEd(x.bab)}</td><td class="text-center">${x.jpKebutuhan} JP</td><td class="text-center">${materi}</td><td class="text-center">${ulangan}</td><td class="text-center">${penguatan}</td><td class="text-center font-bold">${x.sesi.length}</td><td>${x.sesi.length ? fmtTglPendek(x.mulai) + ' – ' + fmtTglPendek(x.selesai) : '-'}</td><td>${x.kurang ? '<span class="text-rose-700 font-bold">Kurang</span>' : 'Tercukupi'}</td></tr>`;
+            }).join('');
+            const asesmenBaris = (k.asesmen || []).map(x => `<tr><td>${fmtTglPendek(x.tgl)}</td><td>${PROMES_JENIS[x.jenis] || x.label}</td></tr>`).join('');
+            return `
+                <div class="space-y-4">
+                    <p class="text-xs font-extrabold text-navy">Promes Semester ${semLabel} • Berlaku untuk Semua Kelas ${escEd(k.grade || sp.activeGrade)} • ${k.totalSesi} pertemuan (${k.totalJp} JP) • Kebutuhan kurikulum ${k.jpKurikulum} JP${k.kurang ? ' • KURANG ' + k.kurang + ' pertemuan' : ''}</p>
+                    <div class="overflow-x-auto"><table class="doc-table text-xs print-expand">
+                        <thead><tr><th class="w-8">No</th><th class="w-20">Minggu</th><th class="w-28">Tanggal</th><th class="w-16">Hari</th><th class="w-20">Kode TP</th><th>Bab</th><th class="w-14">Pert.</th><th>Materi / Kegiatan</th><th class="w-44">Jenis</th><th class="w-14">JP</th><th class="w-16">Ket.</th></tr></thead>
+                        <tbody>${html || '<tr><td colspan="11" class="text-center">Belum ada pertemuan.</td></tr>'}</tbody>
+                    </table></div>
+                    <p class="text-xs font-extrabold text-navy">Ringkasan per bab (8 pertemuan materi + UH + pembahasan + penguatan / cadangan per bab & STS)</p>
+                    <div class="overflow-x-auto"><table class="doc-table text-xs">
+                        <thead><tr><th>Kode TP</th><th>Bab</th><th>JP</th><th>Materi</th><th>UH + Pembahasan</th><th>Penguatan / Cadangan</th><th>Total Pert.</th><th>Rentang</th><th>Status</th></tr></thead>
+                        <tbody>${ringkas}</tbody>
+                    </table></div>
+                    ${asesmenBaris ? `<p class="text-xs font-extrabold text-navy">Asesmen semester</p><div class="overflow-x-auto"><table class="doc-table text-xs"><thead><tr><th>Tanggal</th><th>Kegiatan</th></tr></thead><tbody>${asesmenBaris}</tbody></table></div>` : ''}
+                </div>`;
+        }
+
+        function renderProtaKeterangan(sp) {
+            const isFull = sp.activeSemester === 'ALL';
+            const semLabel = isFull ? '1 & 2 (Full 1 Tahun)' : (sp.activeSemester === '2' ? '2' : '1');
+            const k = keteranganAktif(sp);
+            if (!k) return '<p class="text-sm text-slate-500">Keterangan alokasi belum tersedia. Buka menu Alokasi Waktu dan pastikan tanggal semester sudah terisi.</p>';
+            const tpsAll = getGradeTps(sp, k.grade || sp.activeGrade);
+            const bulanNama = t => new Date(t + 'T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+            const baris = Object.keys(k.tp).map(code => {
+                const x = k.tp[code];
+                const tpMeta = tpsAll.find(t => t.code === code);
+                const semTp = tpMeta ? tpMeta.sem : (sp.activeSemester === '2' ? '2' : '1');
+                const bAwal = x.sesi.length ? bulanNama(x.mulai) : '-';
+                const bAkhir = x.sesi.length ? bulanNama(x.selesai) : '-';
+                return `<tr><td class="text-center">${semTp}</td><td class="font-bold">${code}</td><td>${escEd(x.bab)}</td>
+                    <td>${bAwal === bAkhir ? bAwal : bAwal + ' – ' + bAkhir}</td>
+                    <td class="text-center">${x.jpKebutuhan}</td><td class="text-center">${x.sesi.length}</td>
+                    <td>${x.kurang ? '<span class="text-rose-700 font-bold">Kurang</span>' : ''}</td></tr>`;
+            }).join('');
+            const asesmenBulan = (k.asesmen || []).length ? `<tr><td class="text-center">${isFull ? '1 & 2' : semLabel}</td><td class="font-bold">Asesmen</td><td>STS, SAS, pembahasan & remedial</td><td>${(k.asesmen.map(x => bulanNama(x.tgl))).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</td><td class="text-center">${k.asesmen.reduce((x, y) => x + y.jp, 0)}</td><td class="text-center">${k.asesmen.length}</td><td></td></tr>` : '';
+            const totalJp = Object.values(k.tp).reduce((x, y) => x + y.jpKebutuhan, 0);
+            return `<div class="space-y-3">
+                <p class="text-xs font-extrabold text-navy">Program Tahunan • Semester ${semLabel} • Berlaku untuk Semua Kelas ${escEd(k.grade || sp.activeGrade)}</p>
+                <div class="overflow-x-auto"><table class="doc-table text-xs">
+                    <thead><tr><th class="w-16">Sem</th><th class="w-20">Kode TP</th><th>Bab / Topik</th><th>Bulan pelaksanaan</th><th class="w-16">JP</th><th class="w-20">Pertemuan</th><th>Keterangan</th></tr></thead>
+                    <tbody>${baris}${asesmenBulan}</tbody>
+                </table></div>
+                <p class="text-xs font-extrabold text-right">Total alokasi semester ${semLabel}: ${totalJp} JP (kebutuhan TP)</p>
+            </div>`;
+        }
+
+        // Ringkasan seluruh rombel (semester 1, semester 2, dan setahun)
+        function renderRingkasanRombel(sp) {
+            const rows = Object.values(sp.rombels || {}).map(rb => {
+                const d1 = alokasiDataSem(sp, '1'), d2 = alokasiDataSem(sp, '2');
+                const k1 = generateKeterangan(sp, '1', d1, rb);
+                const k2 = generateKeterangan(sp, '2', d2, rb);
+                const { hari } = alokasiHariAktif(sp, d1, rb);
+                const jadwal = ALOK_HARI.filter(h => hari[h] && hari[h].aktif).map(h => `${h} (${hari[h].jp} JP)`).join(', ') || 'Belum dijadwalkan';
+                const j1 = k1 ? k1.totalJp : 0, j2 = k2 ? k2.totalJp : 0;
+                const jpTotal = j1 + j2;
+                const jpKebutuhan = (k1 ? k1.jpKurikulum : 0) + (k2 ? k2.jpKurikulum : 0);
+                const selisih = jpTotal - jpKebutuhan;
+
+                let statusHtml = '<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600">Belum diatur</span>';
+                if (jpTotal > 0) {
+                    if (selisih >= 0) {
+                        statusHtml = `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">✓ Tercukupi (+${selisih} JP)</span>`;
+                    } else {
+                        statusHtml = `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800">⚠ Kurang ${Math.abs(selisih)} JP</span>`;
+                    }
+                }
+
+                return `<tr class="${rb.id === sp.activeRombelId ? 'bg-indigo-50/60' : ''}">
+                    <td class="font-bold">${escEd(rb.label)}</td>
+                    <td class="text-center">Kelas ${escEd(rb.grade)}</td>
+                    <td>${escEd(jadwal)}</td>
+                    <td class="text-center">${k1 ? k1.totalSesi : '-'}</td><td class="text-center">${j1}</td>
+                    <td class="text-center">${k2 ? k2.totalSesi : '-'}</td><td class="text-center">${j2}</td>
+                    <td class="text-center font-bold">${jpTotal} / ${jpKebutuhan} JP</td>
+                    <td class="text-center">${statusHtml}</td>
+                </tr>`;
+            }).join('');
+            return `<div class="overflow-x-auto"><table class="doc-table text-xs">
+                <thead><tr><th>Rombel</th><th class="text-center">Jenjang</th><th>Jadwal Mengajar</th><th class="text-center">Sem 1 Pert.</th><th class="text-center">Sem 1 JP</th><th class="text-center">Sem 2 Pert.</th><th class="text-center">Sem 2 JP</th><th class="text-center">Setahun (Tersedia / Kurikulum)</th><th class="text-center">Status</th></tr></thead>
+                <tbody>${rows || '<tr><td colspan="9" class="text-center">Belum ada rombel.</td></tr>'}</tbody></table></div>`;
+        }
+
         function renderDocKurikulum(doc, sp) {
             const tps = getGradeTps(sp, sp.activeGrade);
             const ta = (sp.profile && sp.profile.tahunAjaran) || '-';
@@ -4197,47 +4364,9 @@
                     { key: 'ket', label: 'Keterangan', w: 'w-32' }
                 ], baris);
             } else if (doc === 'prota') {
-                const baris = [];
-                [1, 2].forEach(sem => {
-                    const list = tps.filter(t => String(t.sem) === String(sem));
-                    const bulan = sem === 1 ? DOC_BULAN_SEM1 : DOC_BULAN_SEM2;
-                    list.forEach((t, k) => {
-                        const idx = Math.min(bulan.length - 1, Math.floor(k * bulan.length / Math.max(1, list.length)));
-                        baris.push({ key: t.code, ro: { sem: sem, kode: t.code, bab: t.chapter, jp: t.jp }, ed: { bulan: bulan[idx], ket: '' } });
-                    });
-                });
-                const total = tps.reduce((a, t) => a + (Number(t.jp) || 0), 0);
-                isi = docTabel(sp, doc, [
-                    { key: 'sem', label: 'Sem', ro: true, w: 'w-12', c: 'text-center' },
-                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
-                    { key: 'bab', label: 'Bab / Topik', ro: true },
-                    { key: 'bulan', label: 'Bulan Pelaksanaan', w: 'w-40' },
-                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' },
-                    { key: 'ket', label: 'Keterangan', w: 'w-48' }
-                ], baris) + `<p class="text-xs font-extrabold mt-2 text-right">Total alokasi: ${total} JP</p>`;
+                isi = renderProtaKeterangan(sp);
             } else if (doc === 'promes') {
-                const baris = [];
-                [1, 2].forEach(sem => {
-                    const bulan = sem === 1 ? DOC_BULAN_SEM1 : DOC_BULAN_SEM2;
-                    let minggu = 1;
-                    tps.filter(t => String(t.sem) === String(sem)).forEach(t => {
-                        const n = Math.max(1, Math.ceil((Number(t.jp) || 2) / 2));
-                        const awal = minggu, akhir = minggu + n - 1;
-                        const bulanAwal = bulan[Math.min(bulan.length - 1, Math.floor((awal - 1) / 4))];
-                        baris.push({ key: t.code, ro: { sem: sem, kode: t.code, bab: t.chapter, mingguRo: `${awal}–${akhir}`, jp: t.jp + ' JP' }, ed: { bulan: bulanAwal, minggu: `Minggu ${awal}–${akhir}`, materi: t.materi, ket: '' } });
-                        minggu = akhir + 1;
-                    });
-                });
-                isi = docTabel(sp, doc, [
-                    { key: 'sem', label: 'Sem', ro: true, w: 'w-12', c: 'text-center' },
-                    { key: 'bulan', label: 'Bulan', w: 'w-32' },
-                    { key: 'minggu', label: 'Minggu', w: 'w-32' },
-                    { key: 'kode', label: 'Kode', ro: true, w: 'w-16', c: 'text-center font-bold' },
-                    { key: 'bab', label: 'Bab / TP', ro: true },
-                    { key: 'materi', label: 'Materi Pokok' },
-                    { key: 'jp', label: 'JP', ro: true, w: 'w-16', c: 'text-center' },
-                    { key: 'ket', label: 'Keterangan', w: 'w-40' }
-                ], baris);
+                isi = renderPromesKeterangan(sp);
             } else if (doc === 'silabus') {
                 isi = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs mb-3">
                     <div><b>Satuan Pendidikan:</b> ${escEd(sekolah)}</div><div><b>Mata Pelajaran:</b> Bahasa Inggris</div>
@@ -4259,6 +4388,98 @@
         }
 
         // =========================================================================
+        // DATA BAWAAN TP 2026/2027 (dibaca dari Kalender Pendidikan & Jadwal Pelajaran yang diunggah)
+        // =========================================================================
+        const KAL_LIBUR_2627 = [
+            ['2026-07-01', 'Libur / transisi awal tahun pelajaran'], ['2026-07-02', 'Libur / transisi awal tahun pelajaran'], ['2026-07-03', 'Libur / transisi awal tahun pelajaran'], ['2026-07-04', 'Libur / transisi awal tahun pelajaran'],
+            ['2026-07-06', 'Perencanaan pengaturan kelas & penyusunan jadwal'], ['2026-07-07', 'Perencanaan pengaturan kelas & penyusunan jadwal'], ['2026-07-08', 'Perencanaan pengaturan kelas & penyusunan jadwal'], ['2026-07-09', 'Perencanaan pengaturan kelas & penyusunan jadwal'], ['2026-07-10', 'Perencanaan pengaturan kelas & penyusunan jadwal'],
+            ['2026-08-17', 'Upacara HUT RI ke-81 (libur)'], ['2026-08-25', 'Libur PHBI Maulid Nabi Muhammad SAW 1448 H'],
+            ['2026-12-24', 'Libur Cuti Bersama Natal'], ['2026-12-25', 'Libur Hari Natal'], ['2026-12-26', 'Libur akhir semester 1 (prakiraan)'], ['2026-12-28', 'Libur akhir semester 1 (prakiraan)'], ['2026-12-29', 'Libur akhir semester 1 (prakiraan)'], ['2026-12-30', 'Libur akhir semester 1 (prakiraan)'], ['2026-12-31', 'Libur akhir semester 1 (prakiraan)'],
+            ['2027-01-01', 'Libur Tahun Baru Masehi'], ['2027-01-02', 'Libur awal semester 2'], ['2027-01-04', 'Libur awal semester 2'], ['2027-01-05', 'Libur awal semester 2'], ['2027-01-06', 'Libur awal semester 2'], ['2027-01-07', 'Libur awal semester 2'], ['2027-01-08', 'Libur awal semester 2'], ['2027-01-09', 'Libur awal semester 2'],
+            ['2027-02-06', 'Libur Tahun Baru Imlek'], ['2027-02-08', 'Prakiraan Libur Awal Ramadhan 1448 H'], ['2027-02-09', 'Prakiraan Libur Awal Ramadhan 1448 H'], ['2027-02-11', 'Prakiraan Libur Awal Ramadhan 1448 H'], ['2027-02-12', 'Prakiraan Libur Awal Ramadhan 1448 H'], ['2027-02-13', 'Prakiraan Libur Awal Ramadhan 1448 H'],
+            ['2027-03-08', 'Libur Hari Raya Nyepi'], ['2027-03-09', 'Libur cuti bersama Nyepi'], ['2027-03-10', 'Libur Idul Fitri 1448 H'], ['2027-03-11', 'Libur Idul Fitri 1448 H'], ['2027-03-12', 'Libur Idul Fitri 1448 H'], ['2027-03-13', 'Libur Idul Fitri 1448 H'], ['2027-03-15', 'Libur Idul Fitri 1448 H'], ['2027-03-16', 'Libur Idul Fitri 1448 H'], ['2027-03-17', 'Libur Idul Fitri 1448 H'], ['2027-03-18', 'Libur Idul Fitri 1448 H'], ['2027-03-19', 'Libur Idul Fitri 1448 H'], ['2027-03-20', 'Libur Idul Fitri 1448 H'],
+            ['2027-03-26', 'Libur Wafat Isa Al Masih'],
+            ['2027-05-01', 'Libur Hari Buruh'], ['2027-05-06', 'Libur Kenaikan Yesus Kristus'], ['2027-05-20', 'Libur Hari Raya Waisak'],
+            ['2027-06-01', 'Libur Hari Lahir Pancasila'], ['2027-06-28', 'Prakiraan libur akhir tahun pelajaran'], ['2027-06-29', 'Prakiraan libur akhir tahun pelajaran'], ['2027-06-30', 'Prakiraan libur akhir tahun pelajaran']
+        ];
+        // Jadwal default seragam untuk semua kelas (Kelas 7, 8, dan 9 disamakan: 2 pertemuan x 2 JP = 4 JP/minggu)
+        const JADWAL_DEFAULT_HARI = { Senin: 2, Kamis: 2 };
+        const JADWAL_RB_2627 = {};
+        // Agenda tidak efektif KBM berlaku sama untuk semua jenjang (Kelas 7, 8, dan 9 disamakan)
+        const KAL_AGENDA_2627 = [
+            ['2026-07-13', '2026-07-18', 'MPLS & Orientasi Kepramukaan'],
+            ['2026-09-21', '2026-09-26', 'Jeda Tengah Semester & Perkemahan'],
+            ['2026-12-14', '2026-12-23', 'Jeda Akhir Semester & Pembagian Rapor']
+        ];
+        // Minggu asesmen: STS/SAS, pembahasan, dan remedial dihitung sebagai pertemuan
+        const ASESMEN_2627 = { '1': { sts: '2026-09-14', sas: '2026-12-04' }, '2': { sts: '2027-03-01', sas: '2027-06-07' } };
+        function alokasiAgendaNama(ymd) {
+            const x = KAL_AGENDA_2627.find(a => ymd >= a[0] && ymd <= a[1]);
+            return x ? x[2] : null;
+        }
+
+        const SEMESTER_2627 = { '1': { mulai: '2026-07-13', selesai: '2026-12-23' }, '2': { mulai: '2027-01-11', selesai: '2027-06-26' } };
+        // Rekap resmi (Rincian): bulan, HK, HM, HL, HE
+        const REKAP_RESMI_2627 = [
+            ['Juli 2026', 31, 5, 9, 17], ['Agustus 2026', 31, 5, 2, 24], ['September 2026', 30, 4, 0, 26], ['Oktober 2026', 31, 4, 0, 27], ['November 2026', 30, 5, 0, 25], ['Desember 2026', 31, 4, 7, 20],
+            ['Januari 2027', 31, 5, 9, 17], ['Februari 2027', 28, 4, 6, 18], ['Maret 2027', 31, 4, 14, 13], ['April 2027', 30, 4, 0, 26], ['Mei 2027', 31, 5, 3, 23], ['Juni 2027', 30, 4, 4, 22]
+        ];
+
+        // Kunci rombel: "9.B" / "IX-B" / "9B" -> "9b"
+        function alokasiRbKey(label) {
+            let t = String(label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            t = t.replace(/^IX/, '9').replace(/^VIII/, '8').replace(/^VII/, '7');
+            return t.toLowerCase();
+        }
+
+        // Pertama kali modul dibuka untuk semester: isi tanggal & libur dari data bawaan (seragam untuk semua kelas)
+        function alokasiPresetAwal(d, sem) {
+            if (d.presetAwal) return;
+            const pre = SEMESTER_2627[sem];
+            if (pre) {
+                if (!d.mulai) d.mulai = pre.mulai;
+                if (!d.selesai) d.selesai = pre.selesai;
+            }
+            if (!d.libur || !d.libur.length) {
+                d.libur = KAL_LIBUR_2627.filter(x => (sem === '1' ? x[0] < '2027-01-01' : x[0] >= '2027-01-01')).map(x => ({ tgl: x[0], ket: x[1] }));
+            }
+            d.rombel = d.rombel || {};
+            d.presetAwal = true;
+        }
+
+        // Jadwal hari & JP per rombel (mendukung pengaturan masing-masing kelas yang diampu)
+        function alokasiHariAktif(sp, d, rbArg) {
+            const rb = rbArg || getActiveRombel(sp);
+            const rk = alokasiRbKey(rb.label);
+            d.rombel = d.rombel || {};
+            const savedRb = d.rombel[rk] && d.rombel[rk].hari;
+            const hasSavedRb = savedRb && Object.values(savedRb).some(v => v && typeof v.aktif === 'boolean');
+            const hari = {};
+            ALOK_HARI.forEach(h => {
+                const src = hasSavedRb ? savedRb[h] : (d.hari && d.hari[h]);
+                if (src && typeof src.aktif === 'boolean' && (hasSavedRb || Object.values(d.hari || {}).some(v => v && v.aktif))) {
+                    hari[h] = { aktif: !!src.aktif, jp: Number(src.jp) || 2 };
+                } else {
+                    hari[h] = { aktif: !!JADWAL_DEFAULT_HARI[h], jp: JADWAL_DEFAULT_HARI[h] || 2 };
+                }
+            });
+            d.rombel[rk] = { hari };
+            return { rk, hari };
+        }
+
+        function generateKeteranganSemuaRombel(sp, sem, d) {
+            const list = Object.values(sp.rombels || {});
+            if (!list.length) return generateKeterangan(sp, sem, d);
+            const activeRb = getActiveRombel(sp);
+            let activeHasil = null;
+            list.forEach(rb => {
+                const h = generateKeterangan(sp, sem, d, rb);
+                if (rb.id === activeRb.id) activeHasil = h;
+            });
+            return activeHasil || generateKeterangan(sp, sem, d, activeRb);
+        }
+
+        // =========================================================================
         // ALOKASI WAKTU: kalender pendidikan & jadwal pelajaran (upload) -> hari efektif & JP
         // =========================================================================
         const ALOK_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -4272,28 +4493,343 @@
                 sp.alokasi[sem] = { mulai: '', selesai: '', kalender: null, jadwal: null, hari: {}, libur: [] };
                 ALOK_HARI.forEach(h => { sp.alokasi[sem].hari[h] = { aktif: false, jp: 2 }; });
             }
+            alokasiPresetAwal(sp.alokasi[sem], sem);
             return { sem, d: sp.alokasi[sem] };
+        }
+
+        function sinkronTahunSemester2(sp) {
+            const d1 = sp.alokasi && sp.alokasi['1'];
+            const d2 = sp.alokasi && sp.alokasi['2'];
+            if (!d1 || !d2 || !d1.mulai || !/^\d{4}-\d{2}-\d{2}$/.test(d1.mulai)) return;
+            const y1 = Number(d1.mulai.slice(0, 4));
+            if (!y1) return;
+            const y2 = String(y1 + 1);
+            if (d2.mulai && /^\d{4}-\d{2}-\d{2}$/.test(d2.mulai) && d2.mulai.slice(0, 4) !== y2) {
+                d2.mulai = y2 + d2.mulai.slice(4);
+            }
+            if (d2.selesai && /^\d{4}-\d{2}-\d{2}$/.test(d2.selesai) && d2.selesai.slice(0, 4) !== y2) {
+                d2.selesai = y2 + d2.selesai.slice(4);
+            }
+        }
+
+        function alokasiDataSem(sp, sem) {
+            sp.alokasi = sp.alokasi || {};
+            if (!sp.alokasi[sem]) {
+                sp.alokasi[sem] = { mulai: '', selesai: '', kalender: null, jadwal: null, hari: {}, libur: [] };
+                ALOK_HARI.forEach(h => { sp.alokasi[sem].hari[h] = { aktif: false, jp: 2 }; });
+            }
+            alokasiPresetAwal(sp.alokasi[sem], sem);
+            if (sem === '2') sinkronTahunSemester2(sp);
+            return sp.alokasi[sem];
         }
 
         function alokasiSet(field, value) {
             const sp = getActiveSpace();
-            const { d } = alokasiData(sp);
+            const { sem, d } = alokasiData(sp);
             d[field] = value;
+            if (sem === '1') sinkronTahunSemester2(sp);
+            generateKeteranganSemuaRombel(sp, sem, d);
+            if (sem === '1' && sp.alokasi && sp.alokasi['2']) generateKeteranganSemuaRombel(sp, '2', sp.alokasi['2']);
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
             persist();
             renderWorkspace('alokasi-waktu');
+        }
+
+        // Keterangan dari kalender & jadwal: 8 pertemuan materi per bab + UH + Pembahasan + Penguatan/Cadangan per bab & STS
+        function generateKeterangan(sp, sem, d, rbArg) {
+            sp.keterangan = sp.keterangan || {};
+            const rb = rbArg || getActiveRombel(sp);
+            const { rk, hari: hariRb } = alokasiHariAktif(sp, d, rb);
+            const kunci = sem + '|' + rk;
+            const kosong = () => { sp.keterangan[kunci] = null; return null; };
+            if (!d.mulai || !d.selesai) return kosong();
+            const a = new Date(d.mulai + 'T00:00:00');
+            const b = new Date(d.selesai + 'T00:00:00');
+            if (isNaN(a) || isNaN(b) || b < a) return kosong();
+
+            const liburSet = new Set((d.libur || []).map(x => x.tgl));
+            const liburKet = {};
+            (d.libur || []).forEach(x => { liburKet[x.tgl] = x.ket; });
+            const sabtuAktif = !!(hariRb.Sabtu && hariRb.Sabtu.aktif);
+            const sesi = [];
+            const harian = [];
+            let minggu = 0;
+
+            // 1) Kalender harian
+            for (let t = new Date(a); t <= b; t.setDate(t.getDate() + 1)) {
+                const dw = t.getDay();
+                const ymd = alokasiYmd(t);
+                const namaHari = ALOK_NAMA_HARI[dw];
+                if (dw === 1 || minggu === 0) minggu++;
+                if (dw === 0 || (dw === 6 && !sabtuAktif)) {
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'akhirPekan', ket: dw === 0 ? 'Hari Minggu' : 'Hari Sabtu (tidak ada jadwal sekolah)', pert: null, jp: 0 });
+                    continue;
+                }
+                if (liburSet.has(ymd)) {
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'libur', ket: liburKet[ymd] || 'Libur (kalender pendidikan)', pert: null, jp: 0 });
+                    continue;
+                }
+                const ag = alokasiAgendaNama(ymd);
+                if (ag) {
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'agenda', ket: ag, pert: null, jp: 0 });
+                    continue;
+                }
+                const h = hariRb[namaHari];
+                if (h && h.aktif) {
+                    const jpSesi = Number(h.jp) || 0;
+                    const sx = { no: sesi.length + 1, tgl: ymd, hari: namaHari, jp: jpSesi, minggu, jenis: 'cadangan', label: 'Penguatan / cadangan', kode: '', bab: '', pert: null };
+                    sesi.push(sx);
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'pelajaran', ket: '', pert: sx.no, jp: jpSesi, sesi: sx });
+                } else {
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'efektif', ket: 'Hari efektif sekolah (tanpa jadwal Bahasa Inggris)', pert: null, jp: 0 });
+                }
+            }
+
+            // 2) Rencana per bab: 8 pertemuan materi + UH + Pembahasan UH + Penguatan/Cadangan dibagi per bab & STS
+            const jpList = sesi.map(x => x.jp).filter(x => x > 0);
+            const jpPerSesi = jpList.length ? Math.max(1, Math.round(jpList.reduce((x, y) => x + y, 0) / jpList.length)) : 2;
+            const gradeRb = rb.grade || sp.activeGrade;
+            const tps = getGradeTps(sp, gradeRb).filter(t => String(t.sem) === sem);
+            const asm = ASESMEN_2627[sem] || {};
+
+            const sesiPreSts = asm.sts ? sesi.filter(sx => sx.tgl < asm.sts).length : 0;
+            const sesiSebelumSas = sesi.filter(sx => !asm.sas || sx.tgl < asm.sas).length;
+            const slotSts = asm.sts ? 2 : 0; // STS + Pembahasan STS
+            const jmlBab = Math.max(1, tps.length);
+            const preStsBabCount = asm.sts && jmlBab > 1 ? Math.max(1, Math.floor(jmlBab / 2)) : 0;
+            const postStsBabCount = jmlBab - preStsBabCount;
+
+            const plan = tps.map(t => ({ t, materi: 8, cadangan: 0, n: 10 }));
+
+            if (preStsBabCount > 0) {
+                const slotPerPre = Math.floor(sesiPreSts / preStsBabCount);
+                const ekstraPre = Math.max(0, sesiPreSts - (slotPerPre * preStsBabCount));
+                for (let i = 0; i < preStsBabCount; i++) {
+                    const totalSlot = slotPerPre + (i < ekstraPre ? 1 : 0);
+                    if (totalSlot < 10) {
+                        plan[i].materi = Math.max(6, totalSlot - 2);
+                        plan[i].cadangan = 0;
+                    } else {
+                        plan[i].materi = 8;
+                        plan[i].cadangan = totalSlot - 10;
+                    }
+                    plan[i].n = plan[i].materi + 2 + plan[i].cadangan;
+                }
+            }
+
+            if (postStsBabCount > 0) {
+                const usedBeforePost = preStsBabCount > 0 ? (sesiPreSts + slotSts) : slotSts;
+                const sesiPostSts = Math.max(0, sesiSebelumSas - usedBeforePost);
+                const slotPerPost = Math.floor(sesiPostSts / postStsBabCount);
+                const ekstraPost = Math.max(0, sesiPostSts - (slotPerPost * postStsBabCount));
+                for (let j = 0; j < postStsBabCount; j++) {
+                    const idx = preStsBabCount + j;
+                    const totalSlot = slotPerPost + (j < ekstraPost ? 1 : 0);
+                    if (totalSlot < 10) {
+                        plan[idx].materi = Math.max(6, totalSlot - 2);
+                        plan[idx].cadangan = 0;
+                    } else {
+                        plan[idx].materi = 8;
+                        plan[idx].cadangan = totalSlot - 10;
+                    }
+                    plan[idx].n = plan[idx].materi + 2 + plan[idx].cadangan;
+                }
+            }
+
+            let kurangItem = 0, remedialLuar = 0;
+            for (let iter = 0; iter < 40; iter++) {
+                const antrian = [];
+                plan.forEach((p, idx) => {
+                    for (let i = 1; i <= p.materi; i++) {
+                        antrian.push({ jenis: 'materi', kode: p.t.code, bab: p.t.chapter, pert: i, label: `Materi ${i} dari ${p.materi}` });
+                    }
+                    antrian.push({ jenis: 'uh', kode: p.t.code, bab: p.t.chapter, label: `Ulangan Harian (${p.t.code})` });
+                    antrian.push({ jenis: 'pb', kode: p.t.code, bab: p.t.chapter, label: `Pembahasan UH (${p.t.code})` });
+                    for (let c = 1; c <= p.cadangan; c++) {
+                        const isPraSts = asm.sts && idx === preStsBabCount - 1 && c === p.cadangan;
+                        antrian.push({
+                            jenis: 'cadangan',
+                            kode: p.t.code,
+                            bab: p.t.chapter,
+                            label: isPraSts ? `Penguatan / Persiapan STS (${p.t.code})` : `Penguatan / Cadangan (${p.t.code})`
+                        });
+                    }
+                });
+
+                const acara = [];
+                if (asm.sts) acara.push({ start: asm.sts, items: [{ jenis: 'sts', label: 'Penilaian Tengah Semester (STS)' }, { jenis: 'pbSts', label: 'Pembahasan STS' }] });
+                if (asm.sas) acara.push({ start: asm.sas, items: [{ jenis: 'sas', label: 'Penilaian Akhir Semester (SAS)' }, { jenis: 'pbSas', label: 'Pembahasan SAS' }, { jenis: 'remedial', label: 'Remedial sampai pembagian rapor' }] });
+                acara.sort((x, y) => x.start.localeCompare(y.start));
+
+                let ai = 0;
+                sesi.forEach(sx => {
+                    while (ai < acara.length && sx.tgl >= acara[ai].start) {
+                        antrian.unshift(...acara[ai].items.map(it => Object.assign({}, it)));
+                        ai++;
+                    }
+                    const it = antrian.length ? antrian.shift() : { jenis: 'cadangan', label: 'Penguatan / Cadangan Akhir Semester' };
+                    sx.jenis = it.jenis; sx.label = it.label; sx.kode = it.kode || ''; sx.bab = it.bab || ''; sx.pert = it.pert || null;
+                });
+
+                const sisaAcara = acara.slice(ai).reduce((x, e) => x.concat(e.items), []);
+                const semua = antrian.concat(sisaAcara);
+                kurangItem = semua.filter(x => x.jenis !== 'remedial').length;
+                remedialLuar = semua.filter(x => x.jenis === 'remedial').length;
+                if (kurangItem <= 0) break;
+                const cariCad = plan.filter(p => p.cadangan > 0).sort((x, y) => y.cadangan - x.cadangan)[0];
+                if (cariCad) { cariCad.cadangan--; cariCad.n--; continue; }
+                const cariMat = plan.filter(p => p.materi > 6).sort((x, y) => y.materi - x.materi)[0];
+                if (!cariMat) break;
+                cariMat.materi--; cariMat.n--;
+            }
+
+            harian.forEach(h => {
+                if (h.status === 'pelajaran' && h.sesi) {
+                    const x = h.sesi;
+                    h.ket = `Pertemuan ke-${x.no} • ${x.label}${x.kode ? ' • ' + x.kode : ''} • ${x.jp} JP`;
+                    h.jenis = x.jenis;
+                    delete h.sesi;
+                }
+            });
+
+            // 4) Ringkasan per bab
+            const tp = {};
+            plan.forEach(p => {
+                const ps = sesi.filter(x => x.kode === p.t.code);
+                tp[p.t.code] = {
+                    bab: p.t.chapter, jpKebutuhan: Number(p.t.jp) || 0, pertemuan: p.n,
+                    mulai: ps.length ? ps[0].tgl : '', selesai: ps.length ? ps[ps.length - 1].tgl : '',
+                    sesi: ps, kurang: ps.filter(x => x.jenis === 'materi').length < p.materi
+                };
+            });
+
+            const asesmen = sesi.filter(x => ['sts', 'pbSts', 'sas', 'pbSas', 'remedial'].includes(x.jenis));
+            const mingguList = [];
+            harian.forEach(x => {
+                let m = mingguList[x.minggu - 1];
+                if (!m) { m = { no: x.minggu, mulai: x.tgl, selesai: x.tgl, efektif: 0, pert: 0, jp: 0, libur: 0, agenda: 0 }; mingguList[x.minggu - 1] = m; }
+                m.selesai = x.tgl;
+                if (x.status === 'pelajaran') { m.efektif++; m.pert++; m.jp += x.jp; }
+                else if (x.status === 'efektif') m.efektif++;
+                else if (x.status === 'libur') m.libur++;
+                else if (x.status === 'agenda') m.agenda++;
+            });
+            mingguList.forEach(m => { m.status = m.pert > 0 ? 'efektif' : 'tidakEfektif'; });
+
+            const bulan = {};
+            sesi.forEach(x => { const k = x.tgl.slice(0, 7); bulan[k] = bulan[k] || { sesi: 0, jp: 0 }; bulan[k].sesi++; bulan[k].jp += x.jp; });
+
+            const hasil = {
+                dibuat: new Date().toISOString(), rombel: rk, label: rb.label, grade: gradeRb, sem, jpPerSesi,
+                sesi, harian, minggu: mingguList, tp, asesmen, bulan,
+                totalSesi: sesi.length, totalJp: sesi.reduce((x, y) => x + y.jp, 0),
+                kurang: kurangItem, remedialLuar,
+                mingguEfektif: mingguList.filter(m => m.status === 'efektif').length,
+                mingguTidakEfektif: mingguList.filter(m => m.status !== 'efektif').length,
+                jpKurikulum: plan.reduce((x, p) => x + (Number(p.t.jp) || 0), 0)
+            };
+            sp.keterangan[kunci] = hasil;
+            return hasil;
+        }
+
+        // Keterangan untuk semester aktif (mendukung Sem 1, Sem 2, dan Full 1 Tahun 'ALL')
+        function keteranganAktif(sp) {
+            const rk = alokasiRbKey(getActiveRombel(sp).label);
+            if (sp.activeSemester === 'ALL') {
+                const k1 = generateKeterangan(sp, '1', alokasiDataSem(sp, '1'));
+                const k2 = generateKeterangan(sp, '2', alokasiDataSem(sp, '2'));
+                if (!k1 && !k2) return null;
+                const list = [k1, k2].filter(Boolean);
+                const sesiGab = [];
+                list.forEach(item => item.sesi.forEach(s => sesiGab.push(Object.assign({}, s, { no: sesiGab.length + 1 }))));
+                const harianGab = [].concat(...list.map(x => x.harian));
+                const mingguGab = [];
+                list.forEach(item => item.minggu.forEach(m => mingguGab.push(Object.assign({}, m, { no: mingguGab.length + 1 }))));
+                const tpGab = Object.assign({}, ...(list.map(x => x.tp)));
+                const asesmenGab = [].concat(...list.map(x => x.asesmen));
+                const bulanGab = Object.assign({}, ...(list.map(x => x.bulan)));
+                return {
+                    dibuat: new Date().toISOString(), rombel: rk, label: getActiveRombel(sp).label, grade: sp.activeGrade, sem: 'ALL',
+                    jpPerSesi: list[0].jpPerSesi, sesi: sesiGab, harian: harianGab, minggu: mingguGab, tp: tpGab, asesmen: asesmenGab, bulan: bulanGab,
+                    totalSesi: list.reduce((a, b) => a + b.totalSesi, 0),
+                    totalJp: list.reduce((a, b) => a + b.totalJp, 0),
+                    kurang: list.reduce((a, b) => a + b.kurang, 0),
+                    remedialLuar: list.reduce((a, b) => a + b.remedialLuar, 0),
+                    mingguEfektif: list.reduce((a, b) => a + b.mingguEfektif, 0),
+                    mingguTidakEfektif: list.reduce((a, b) => a + b.mingguTidakEfektif, 0),
+                    jpKurikulum: list.reduce((a, b) => a + b.jpKurikulum, 0)
+                };
+            }
+            const sem = sp.activeSemester === '2' ? '2' : '1';
+            return (sp.keterangan || {})[sem + '|' + rk] || generateKeterangan(sp, sem, alokasiDataSem(sp, sem));
+        }
+
+        function alokasiGenerateUlang() {
+            const sp = getActiveSpace();
+            const { sem, d } = alokasiData(sp);
+            sinkronTahunSemester2(sp);
+            const h = generateKeteranganSemuaRombel(sp, sem, d);
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
+            persist();
+            renderWorkspace('alokasi-waktu');
+            showToast(h ? `Keterangan semua kelas diperbarui: ${h.totalSesi} pertemuan, ${h.totalJp} JP.` : 'Isi tanggal mulai, selesai, dan jadwal terlebih dahulu.');
+        }
+
+        function fmtTglPendek(ymd) {
+            if (!ymd) return '-';
+            const d = new Date(ymd + 'T00:00:00');
+            return isNaN(d) ? '-' : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+        }
+
+        function namaBulanDari(ymd) {
+            const d = new Date(ymd + 'T00:00:00');
+            return isNaN(d) ? '' : d.toLocaleDateString('id-ID', { month: 'long' });
         }
 
         function alokasiHariSet(h, field, value) {
             const sp = getActiveSpace();
-            const { d } = alokasiData(sp);
-            d.hari[h][field] = field === 'aktif' ? !!value : Math.max(0, Number(value) || 0);
+            const rb = getActiveRombel(sp);
+            alokasiHariSetRombel(rb.id, h, field, value);
+        }
+
+        function alokasiHariSetRombel(rbId, h, field, value) {
+            const sp = getActiveSpace();
+            const rb = (sp.rombels || {})[rbId] || getActiveRombel(sp);
+            ['1', '2'].forEach(s => {
+                const d = alokasiDataSem(sp, s);
+                const { hari } = alokasiHariAktif(sp, d, rb);
+                hari[h][field] = field === 'aktif' ? !!value : Math.max(1, Number(value) || 2);
+                generateKeterangan(sp, s, d, rb);
+            });
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
             persist();
             renderWorkspace('alokasi-waktu');
         }
 
+        function alokasiSamakanJadwalSemua(rbId) {
+            const sp = getActiveSpace();
+            const srcRb = (sp.rombels || {})[rbId] || getActiveRombel(sp);
+            const dAktif = alokasiData(sp).d;
+            const { hari: srcHari } = alokasiHariAktif(sp, dAktif, srcRb);
+            ['1', '2'].forEach(s => {
+                const d = alokasiDataSem(sp, s);
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    const { hari } = alokasiHariAktif(sp, d, rb);
+                    ALOK_HARI.forEach(h => {
+                        hari[h] = { aktif: !!srcHari[h].aktif, jp: Number(srcHari[h].jp) || 2 };
+                    });
+                    generateKeterangan(sp, s, d, rb);
+                });
+            });
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
+            persist();
+            renderWorkspace('alokasi-waktu');
+            showToast(`Jadwal ${srcRb.label} diterapkan ke semua kelas yang diampu.`);
+        }
+
         function alokasiTambahLibur() {
             const sp = getActiveSpace();
-            const { d } = alokasiData(sp);
+            const { sem, d } = alokasiData(sp);
             const dari = document.getElementById('al-libur-dari').value;
             const sampai = document.getElementById('al-libur-sampai').value || dari;
             const ket = document.getElementById('al-libur-ket').value.trim() || 'Libur (kalender pendidikan)';
@@ -4308,6 +4844,8 @@
                 if (!ada.has(tgl)) { d.libur.push({ tgl, ket }); n++; }
             }
             d.libur.sort((a, b) => a.tgl.localeCompare(b.tgl));
+            generateKeteranganSemuaRombel(sp, sem, d);
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
             persist();
             renderWorkspace('alokasi-waktu');
             showToast(`${n} hari libur ditambahkan.`);
@@ -4315,8 +4853,10 @@
 
         function alokasiHapusLibur(tgl) {
             const sp = getActiveSpace();
-            const { d } = alokasiData(sp);
+            const { sem, d } = alokasiData(sp);
             d.libur = d.libur.filter(x => x.tgl !== tgl);
+            generateKeteranganSemuaRombel(sp, sem, d);
+            if (sp.jurnalResetSyncV1) jurnalIsiOtomatis(true, true);
             persist();
             renderWorkspace('alokasi-waktu');
         }
@@ -4333,8 +4873,9 @@
             const reader = new FileReader();
             reader.onload = () => {
                 const sp = getActiveSpace();
-                const { d } = alokasiData(sp);
+                const { sem, d } = alokasiData(sp);
                 d[kunci] = { name: file.name, type: file.type, dataUrl: reader.result };
+                generateKeterangan(sp, sem, d);
                 persist();
                 renderWorkspace('alokasi-waktu');
                 showToast('Berkas diunggah.');
@@ -4345,7 +4886,7 @@
         function alokasiHapusBerkas(kunci) {
             if (!confirm('Hapus berkas ini?')) return;
             const sp = getActiveSpace();
-            const { d } = alokasiData(sp);
+            const { sem, d } = alokasiData(sp);
             d[kunci] = null;
             persist();
             renderWorkspace('alokasi-waktu');
@@ -4357,8 +4898,9 @@
             const a = new Date(d.mulai + 'T00:00:00');
             const b = new Date(d.selesai + 'T00:00:00');
             if (isNaN(a) || isNaN(b) || b < a) return { error: 'Tanggal selesai harus setelah tanggal mulai.' };
+            const { hari: hariRb } = alokasiHariAktif(sp, d);
             const liburSet = new Set((d.libur || []).map(x => x.tgl));
-            const sabtuAktif = !!(d.hari && d.hari.Sabtu && d.hari.Sabtu.aktif);
+            const sabtuAktif = !!(hariRb.Sabtu && hariRb.Sabtu.aktif);
             const tot = { kalender: 0, akhirPekan: 0, libur: 0, efektif: 0, pelajaran: 0, jp: 0 };
             const bulan = {};
             for (let t = new Date(a); t <= b; t.setDate(t.getDate() + 1)) {
@@ -4370,8 +4912,8 @@
                 if (t.getDay() === 0 || (t.getDay() === 6 && !sabtuAktif)) { tot.akhirPekan++; bulan[bl].akhirPekan++; continue; }
                 if (liburSet.has(ymd)) { tot.libur++; bulan[bl].libur++; continue; }
                 tot.efektif++; bulan[bl].efektif++;
-                const h = d.hari && d.hari[hariNama];
-                if (h && h.aktif) {
+                const h = hariRb[hariNama];
+                if (h && h.aktif && !alokasiAgendaNama(ymd)) {
                     tot.pelajaran++; bulan[bl].pelajaran++;
                     tot.jp += Number(h.jp) || 0; bulan[bl].jp += Number(h.jp) || 0;
                 }
@@ -4379,11 +4921,90 @@
             return { tot, bulan };
         }
 
+        // Rekap kalender satu tahun pelajaran (Juli 2026 - Juni 2027), dibandingkan dengan rekap resmi
+        function rekapKalenderTahun() {
+            const libur = new Set(KAL_LIBUR_2627.map(x => x[0]));
+            const hasil = [];
+            const bulanList = [[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3], [2027, 4], [2027, 5]];
+            bulanList.forEach(([y, m], i) => {
+                const last = new Date(y, m + 1, 0).getDate();
+                let hk = 0, hm = 0, hl = 0;
+                for (let dd = 1; dd <= last; dd++) {
+                    const t = new Date(y, m, dd);
+                    const ymd = alokasiYmd(t);
+                    hk++;
+                    if (t.getDay() === 0) { hm++; continue; }
+                    if (libur.has(ymd)) hl++;
+                }
+                const he = hk - hm - hl;
+                const r = REKAP_RESMI_2627[i];
+                hasil.push({ bulan: r[0], hk, hm, hl, he, resmi: { hk: r[1], hm: r[2], hl: r[3], he: r[4] } });
+            });
+            return hasil;
+        }
+
+        // Kalender bulanan: tanggal diberi warna sesuai status (libur, akhir pekan, pelajaran, efektif)
+        function renderKalenderBulan(bulanTahun, kelas, pelajaranSet) {
+            const [y, m] = bulanTahun;
+            const nama = new Date(y, m, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+            const libur = new Set(KAL_LIBUR_2627.map(x => x[0]));
+            const awal = new Date(y, m, 1).getDay();
+            const last = new Date(y, m + 1, 0).getDate();
+            const cells = [];
+            for (let i = 0; i < awal; i++) cells.push('<td></td>');
+            for (let dd = 1; dd <= last; dd++) {
+                const t = new Date(y, m, dd);
+                const ymd = alokasiYmd(t);
+                let cls = 'bg-white text-slate-800', tip = 'Hari efektif';
+                if (t.getDay() === 0) { cls = 'bg-slate-200 text-slate-500'; tip = 'Hari Minggu'; }
+                else if (libur.has(ymd)) { cls = 'bg-rose-300 text-rose-950 font-black'; tip = 'Libur'; }
+                else if (pelajaranSet && pelajaranSet.has(ymd)) { cls = 'bg-indigo-500 text-white font-black'; tip = 'Pertemuan Bahasa Inggris'; }
+                cells.push(`<td class="${cls} text-center border border-slate-200 p-0.5" title="${tip}">${dd}</td>`);
+            }
+            while (cells.length % 7 !== 0) cells.push('<td></td>');
+            const baris = [];
+            for (let i = 0; i < cells.length; i += 7) baris.push(`<tr>${cells.slice(i, i + 7).join('')}</tr>`);
+            return `<div class="border border-slate-200 rounded-lg p-1.5">
+                <p class="text-[11px] font-extrabold text-navy text-center mb-1">${nama}</p>
+                <table class="w-full text-[10px] border-collapse"><thead><tr>${['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map(h => `<th class="font-bold text-slate-500">${h}</th>`).join('')}</tr></thead><tbody>${baris.join('')}</tbody></table>
+            </div>`;
+        }
+
         function renderAlokasiWaktu(sp) {
+            const isFull = sp.activeSemester === 'ALL';
             const { sem, d } = alokasiData(sp);
-            const hasil = hitungAlokasi(sp, d);
-            const tps = getGradeTps(sp, sp.activeGrade).filter(t => String(t.sem) === sem);
-            const jpKurikulum = tps.reduce((a, t) => a + (Number(t.jp) || 0), 0);
+            const activeRb = getActiveRombel(sp);
+            const { hari: hariRb } = alokasiHariAktif(sp, d, activeRb);
+            const semuaRombel = Object.values(sp.rombels || {});
+            const judulKelasDiampu = semuaRombel.map(rb => rb.label).join(', ') || activeRb.label;
+            const jenjangDiampu = [...new Set(semuaRombel.map(rb => rb.grade))].join(', ') || sp.activeGrade;
+
+            let hasil = null;
+            if (isFull) {
+                const h1 = hitungAlokasi(sp, alokasiDataSem(sp, '1'));
+                const h2 = hitungAlokasi(sp, alokasiDataSem(sp, '2'));
+                if (h1 && h2 && !h1.error && !h2.error) {
+                    hasil = {
+                        tot: {
+                            kalender: h1.tot.kalender + h2.tot.kalender,
+                            akhirPekan: h1.tot.akhirPekan + h2.tot.akhirPekan,
+                            libur: h1.tot.libur + h2.tot.libur,
+                            efektif: h1.tot.efektif + h2.tot.efektif,
+                            pelajaran: h1.tot.pelajaran + h2.tot.pelajaran,
+                            jp: h1.tot.jp + h2.tot.jp
+                        },
+                        bulan: Object.assign({}, h1.bulan, h2.bulan)
+                    };
+                }
+            } else {
+                hasil = hitungAlokasi(sp, d);
+            }
+
+            const k = keteranganAktif(sp);
+            const tps = getFilteredTps(sp, activeRb.grade || sp.activeGrade, sp.activeSemester);
+            const jpKurikulum = k ? k.jpKurikulum : tps.reduce((x, t) => x + (Number(t.jp) || 0), 0);
+            const jpMingguRb = Object.values(hariRb).reduce((x, h) => x + (h && h.aktif ? (Number(h.jp) || 0) : 0), 0);
+
             const berkas = (kunci, label) => {
                 const f = d[kunci];
                 return `<div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2">
@@ -4393,87 +5014,244 @@
                         <a href="${f.dataUrl}" target="_blank" download="${escEd(f.name)}" class="text-royal font-extrabold hover:underline">Lihat / Unduh</a>
                         <button type="button" onclick="alokasiHapusBerkas('${kunci}')" class="no-print text-red-600 font-bold hover:underline">Hapus</button></div>
                         ${f.type && f.type.startsWith('image/') ? `<img src="${f.dataUrl}" alt="${escEd(label)}" class="max-h-48 rounded-lg border border-slate-200">` : ''}`
-                    : '<p class="text-xs text-slate-500">Belum ada berkas.</p>'}
+                    : '<p class="text-xs text-slate-500">Belum ada berkas (opsional, sebagai arsip).</p>'}
                     <label class="no-print inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬆ Unggah JPG / PNG / PDF
                         <input type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="alokasiUpload(event,'${kunci}')">
                     </label>
                 </div>`;
             };
-            const hariBaris = ALOK_HARI.map(h => {
-                const x = d.hari[h] || { aktif: false, jp: 2 };
-                return `<div class="flex flex-wrap items-center gap-2 text-xs">
-                    <label class="flex items-center gap-1.5 w-24 font-bold cursor-pointer"><input type="checkbox" ${x.aktif ? 'checked' : ''} onchange="alokasiHariSet('${h}','aktif',this.checked)"> ${h}</label>
-                    <span class="text-slate-600">JP</span>
-                    <input type="number" min="0" max="10" value="${x.jp}" onchange="alokasiHariSet('${h}','jp',this.value)" class="w-16 border border-slate-300 rounded-lg px-2 py-1 bg-white">
-                </div>`;
+
+            // 1. Jadwal Kelas yang Diampu: lengkap dengan pengaturan hari, JP per pertemuan, total JP/minggu, dan status
+            const daftarKelas = semuaRombel.map(rb => {
+                const { hari: hRb } = alokasiHariAktif(sp, d, rb);
+                const totalJpMinggu = ALOK_HARI.reduce((acc, h) => acc + (hRb[h] && hRb[h].aktif ? (Number(hRb[h].jp) || 0) : 0), 0);
+                const totalPertMinggu = ALOK_HARI.filter(h => hRb[h] && hRb[h].aktif).length;
+                const jadwalRingkas = ALOK_HARI.filter(h => hRb[h] && hRb[h].aktif).map(h => `${h} (${hRb[h].jp} JP)`).join(', ');
+                const kontrolHari = ALOK_HARI.map(h => {
+                    const item = hRb[h] || { aktif: false, jp: 2 };
+                    return `<label class="inline-flex items-center gap-1 mr-1.5 mb-1 text-[11px] ${item.aktif ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold' : 'bg-slate-50 border-slate-200 text-slate-600'} border rounded-lg px-1.5 py-0.5 cursor-pointer">
+                        <input type="checkbox" ${item.aktif ? 'checked' : ''} onchange="alokasiHariSetRombel('${rb.id}','${h}','aktif',this.checked)">
+                        <span>${h.slice(0, 3)}</span>
+                        ${item.aktif ? `<input type="number" min="1" max="6" value="${item.jp}" onchange="alokasiHariSetRombel('${rb.id}','${h}','jp',this.value)" class="w-9 text-center border border-indigo-300 rounded bg-white font-extrabold text-navy">` : ''}
+                    </label>`;
+                }).join('');
+
+                const statusBadge = totalJpMinggu > 0
+                    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">✓ Aktif (${totalPertMinggu}x • ${totalJpMinggu} JP/mgg)</span>`
+                    : `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800">Belum dijadwalkan</span>`;
+
+                return `
+                    <tr class="${rb.id === sp.activeRombelId ? 'bg-indigo-50/70' : ''}">
+                        <td class="font-bold whitespace-nowrap">${escEd(rb.label)}</td>
+                        <td class="text-center whitespace-nowrap">Kelas ${escEd(rb.grade)}</td>
+                        <td>
+                            <div class="no-print flex flex-wrap">${kontrolHari}</div>
+                            <p class="text-[11px] text-slate-700 font-semibold ${jadwalRingkas ? '' : 'text-rose-600'}">${escEd(jadwalRingkas || 'Belum ada hari aktif')}</p>
+                        </td>
+                        <td class="text-center font-bold whitespace-nowrap">${totalJpMinggu} JP</td>
+                        <td class="text-center">
+                            ${statusBadge}
+                            <div class="no-print mt-1 flex flex-wrap items-center justify-center gap-2">
+                                <button type="button" onclick="switchRombel('${rb.id}')" class="text-royal font-extrabold text-[10px] hover:underline cursor-pointer">
+                                    ${rb.id === sp.activeRombelId ? '● Sedang Ditinjau' : 'Tinjau Rincian'}
+                                </button>
+                                ${semuaRombel.length > 1 ? `<button type="button" onclick="alokasiSamakanJadwalSemua('${rb.id}')" title="Terapkan jadwal kelas ini ke semua kelas" class="text-slate-600 hover:text-navy font-bold text-[10px] underline cursor-pointer">Samakan</button>` : ''}
+                            </div>
+                        </td>
+                    </tr>`;
             }).join('');
-            const kartu = (judul, nilai, warna) => `<div class="rounded-2xl p-3 border ${warna}"><p class="text-[10px] font-extrabold uppercase tracking-wider opacity-80">${judul}</p><p class="text-xl font-black">${nilai}</p></div>`;
+
+            const liburTampil = isFull
+                ? [...(alokasiDataSem(sp, '1').libur || []), ...(alokasiDataSem(sp, '2').libur || [])]
+                : (d.libur || []);
+
+            // Kalender & rekap tahunan
+            const rekap = rekapKalenderTahun();
+            const rekapBaris = rekap.map(r => `<tr>
+                <td class="font-bold">${r.bulan}</td>
+                <td class="text-center">${r.hk}</td><td class="text-center">${r.hm}</td><td class="text-center">${r.hl}</td><td class="text-center font-bold">${r.he}</td>
+                <td class="text-center text-slate-500">${r.resmi.hk} / ${r.resmi.hm} / ${r.resmi.hl} / ${r.resmi.he}</td>
+                <td class="text-center ${r.he === r.resmi.he && r.hl === r.resmi.hl ? 'text-emerald-700' : 'text-rose-700 font-bold'}">${r.he - r.resmi.he === 0 && r.hl - r.resmi.hl === 0 ? 'Sama' : `HL ${r.hl - r.resmi.hl >= 0 ? '+' : ''}${r.hl - r.resmi.hl}, HE ${r.he - r.resmi.he >= 0 ? '+' : ''}${r.he - r.resmi.he}`}</td>
+            </tr>`).join('');
+            const bulanKal = [[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3], [2027, 4], [2027, 5]];
+            const pelajaranSet = new Set(((k && k.sesi) || []).map(x => x.tgl));
+            const gridKal = bulanKal.map(bk => renderKalenderBulan(bk, null, pelajaranSet)).join('');
+
+            // Hasil
             let hasilHtml = '<p class="text-sm text-slate-500">Isi tanggal mulai dan selesai semester untuk menghitung hari efektif.</p>';
             if (hasil && hasil.error) hasilHtml = `<p class="text-sm text-red-600 font-bold">${hasil.error}</p>`;
-            else if (hasil) {
+            else if (hasil && k) {
                 const t = hasil.tot;
-                const selisih = t.jp - jpKurikulum;
+                const selisih = k.totalJp - jpKurikulum;
+                const kartu = (judul, nilai, warna) => `<div class="rounded-2xl p-3 border ${warna}"><p class="text-[10px] font-extrabold uppercase tracking-wider opacity-80">${judul}</p><p class="text-xl font-black">${nilai}</p></div>`;
                 hasilHtml = `
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                         ${kartu('Hari kalender', t.kalender, 'bg-slate-50 border-slate-200 text-slate-800')}
                         ${kartu('Libur (kalender)', t.libur, 'bg-rose-50 border-rose-200 text-rose-800')}
                         ${kartu('Akhir pekan', t.akhirPekan, 'bg-slate-100 border-slate-200 text-slate-700')}
                         ${kartu('Hari efektif sekolah', t.efektif, 'bg-emerald-50 border-emerald-200 text-emerald-800')}
-                        ${kartu('Hari pelajaran Inggris', t.pelajaran, 'bg-indigo-50 border-indigo-200 text-indigo-800')}
-                        ${kartu('JP tersedia', t.jp, 'bg-sky-50 border-sky-200 text-sky-800')}
+                        ${kartu('Pertemuan Inggris', k.totalSesi, 'bg-indigo-50 border-indigo-200 text-indigo-800')}
+                        ${kartu('JP tersedia', k.totalJp, 'bg-sky-50 border-sky-200 text-sky-800')}
                         ${kartu('JP kurikulum', jpKurikulum, 'bg-amber-50 border-amber-200 text-amber-900')}
                         ${kartu('Selisih JP', (selisih >= 0 ? '+' : '') + selisih, selisih >= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800')}
                     </div>
-                    <p class="text-[11px] text-slate-600 mt-2">Selisih positif berarti JP tersedia cukup untuk seluruh TP semester ini (Kelas ${sp.activeGrade}).</p>
+                    <p class="text-[11px] text-slate-600 mt-2">Rincian kelas <strong>${escEd(activeRb.label)}</strong> (Kelas ${escEd(activeRb.grade)}): ${k.mingguEfektif} minggu efektif, ${k.mingguTidakEfektif} minggu tidak efektif. Alokasi jadwal kelas ini: ${jpMingguRb} JP/minggu (${k.mingguEfektif} × ${jpMingguRb} = ${k.mingguEfektif * jpMingguRb} JP). Pertemuan efektif yang jatuh pada hari sekolah = ${k.totalJp} JP.</p>
                     <div class="overflow-x-auto mt-3"><table class="doc-table">
-                        <thead><tr><th>Bulan</th><th>Hari kalender</th><th>Akhir pekan</th><th>Libur</th><th>Hari efektif</th><th>Hari pelajaran Inggris</th><th>JP</th></tr></thead>
-                        <tbody>${Object.keys(hasil.bulan).map(bl => {
+                        <thead><tr><th>Bulan</th><th>Hari kalender</th><th>Akhir pekan</th><th>Libur</th><th>Hari efektif</th><th>Pertemuan Inggris</th><th>JP</th></tr></thead>
+                        <tbody>${Object.keys(hasil.bulan).sort().map(bl => {
                             const r = hasil.bulan[bl];
                             const nm = new Date(bl + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
                             return `<tr><td class="font-bold">${nm}</td><td class="text-center">${r.kalender}</td><td class="text-center">${r.akhirPekan}</td><td class="text-center">${r.libur}</td><td class="text-center">${r.efektif}</td><td class="text-center">${r.pelajaran}</td><td class="text-center font-bold">${r.jp}</td></tr>`;
                         }).join('')}</tbody>
                     </table></div>`;
             }
+            const mingguHtml = k && k.minggu ? `<div class="overflow-x-auto mt-3"><table class="doc-table text-xs">
+                <thead><tr><th>Minggu ke</th><th>Tanggal</th><th>Hari efektif</th><th>Pertemuan</th><th>JP</th><th>Status</th></tr></thead>
+                <tbody>${k.minggu.map(m => `<tr class="${m.status === 'efektif' ? '' : 'bg-slate-100 text-slate-500'}">
+                    <td class="text-center font-bold">${m.no}</td><td>${fmtTglPendek(m.mulai)} – ${fmtTglPendek(m.selesai)}</td>
+                    <td class="text-center">${m.efektif}</td><td class="text-center">${m.pert}</td><td class="text-center">${m.jp}</td>
+                    <td>${m.status === 'efektif' ? 'Efektif' : 'Tidak efektif'}</td></tr>`).join('')}</tbody></table></div>` : '';
+
+            // Alokasi waktu per bab (Prota/Promes) untuk setiap jenjang yang diampu
+            const unikJenjang = [...new Set(semuaRombel.map(rb => rb.grade))];
+            const tpTablesList = (unikJenjang.length ? unikJenjang : [activeRb.grade || sp.activeGrade]).map(gr => {
+                const repRb = (gr === activeRb.grade ? activeRb : semuaRombel.find(rb => rb.grade === gr)) || activeRb;
+                const kGr = gr === activeRb.grade
+                    ? k
+                    : keteranganAktif(Object.assign({}, sp, { activeRombelId: repRb.id, activeGrade: gr }));
+                if (!kGr || !kGr.tp) return '';
+                const rowsTp = Object.keys(kGr.tp).map(code => {
+                    const x = kGr.tp[code];
+                    const rentang = x.sesi.length ? `${fmtTglPendek(x.mulai)} – ${fmtTglPendek(x.selesai)}` : '-';
+                    const pert = x.sesi.length ? `P${x.sesi[0].no}–P${x.sesi[x.sesi.length - 1].no} (${x.sesi.length})` : '-';
+                    return `<tr><td class="font-bold">${code}</td><td>${escEd(x.bab)}</td><td class="text-center">${x.jpKebutuhan}</td><td class="text-center">${pert}</td><td>${rentang}</td><td>${x.kurang ? '<span class="text-rose-700 font-bold">Kurang JP</span>' : '<span class="text-emerald-700 font-bold">Tercukupi</span>'}</td></tr>`;
+                }).join('');
+                return `<div class="mt-2">
+                    <p class="text-[11px] font-bold text-indigo-900 mb-1">Jenjang Kelas ${escEd(gr)} (Acuan Rombel: ${escEd(repRb.label)})</p>
+                    <div class="overflow-x-auto"><table class="doc-table text-xs">
+                        <thead><tr><th>Kode TP</th><th>Bab</th><th>JP kurikulum</th><th>Pertemuan</th><th>Tanggal pelaksanaan</th><th>Status</th></tr></thead>
+                        <tbody>${rowsTp}</tbody>
+                    </table></div>
+                </div>`;
+            }).filter(Boolean).join('');
+
             return `
-                <div class="space-y-5">
+                <div class="space-y-5" id="alokasi-cetak">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h4 class="font-bold text-navy uppercase text-xs sm:text-sm">Alokasi Waktu • Semester ${sem} • Kelas ${sp.activeGrade}</h4>
-                        <span class="no-print text-[11px] text-slate-500">Berkas kalender & jadwal dari sekolah diunggah sebagai referensi; angka dihitung dari tanggal, libur, dan jadwal di bawah.</span>
+                        <div>
+                            <h4 class="font-bold text-navy uppercase text-xs sm:text-sm">Alokasi Waktu Semua Kelas yang Diampu (Kelas ${escEd(jenjangDiampu)}) • ${isFull ? 'Full 1 Tahun (Semester 1 & 2)' : 'Semester ' + sem}</h4>
+                            <p class="text-[11px] text-slate-600 mt-0.5">Mencakup seluruh rombel diampu: <strong>${escEd(judulKelasDiampu)}</strong> (${semuaRombel.length} kelas)</p>
+                        </div>
+                        <button type="button" onclick="window.print()" class="no-print bg-gold hover:bg-amber-400 text-navy font-extrabold text-xs px-3 py-1.5 rounded-lg cursor-pointer">🖨 Cetak Keterangan</button>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        ${berkas('kalender', '📅 Kalender Pendidikan (dari sekolah)')}
-                        ${berkas('jadwal', '🗓️ Jadwal Pelajaran (dari sekolah)')}
+                        ${berkas('kalender', '📅 Kalender Pendidikan (arsip sekolah)')}
+                        ${berkas('jadwal', '🗓️ Jadwal Pelajaran (arsip sekolah)')}
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                            <p class="text-xs font-extrabold text-navy">1. Rentang semester</p>
-                            <div class="grid grid-cols-2 gap-2 text-xs">
-                                <label class="space-y-1"><span class="font-bold">Tanggal mulai</span><input type="date" value="${d.mulai || ''}" onchange="alokasiSet('mulai',this.value)" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
-                                <label class="space-y-1"><span class="font-bold">Tanggal selesai</span><input type="date" value="${d.selesai || ''}" onchange="alokasiSet('selesai',this.value)" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></label>
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                        <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-xs font-extrabold text-navy">1. Jadwal Kelas yang Diampu (${semuaRombel.length} Kelas)</p>
+                                <button type="button" onclick="openRombelManager()" class="no-print bg-royal hover:bg-royal-hover text-white text-[11px] font-extrabold px-2.5 py-1 rounded-lg cursor-pointer">+ Tambah / Atur Kelas</button>
                             </div>
-                            <p class="text-xs font-extrabold text-navy pt-2">2. Hari pelajaran Bahasa Inggris (dari jadwal)</p>
-                            <div class="space-y-1.5">${hariBaris}</div>
+                            <p class="text-[11px] text-slate-500">Centang hari mengajar dan atur jumlah JP per pertemuan untuk setiap kelas yang diampu. Seluruh tabel ringkasan dan Prota/Promes otomatis menyesuaikan.</p>
+                            <div class="overflow-x-auto"><table class="doc-table text-xs">
+                                <thead>
+                                    <tr>
+                                        <th>Kelas</th>
+                                        <th class="text-center">Jenjang</th>
+                                        <th>Jadwal Hari &amp; JP</th>
+                                        <th class="text-center">JP/Mgg</th>
+                                        <th class="text-center">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${daftarKelas || '<tr><td colspan="5" class="text-center">Belum ada kelas yang diampu.</td></tr>'}</tbody>
+                            </table></div>
                         </div>
-                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                            <p class="text-xs font-extrabold text-navy">3. Hari libur (dari kalender pendidikan)</p>
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs no-print">
-                                <input type="date" id="al-libur-dari" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white" title="Dari tanggal">
-                                <input type="date" id="al-libur-sampai" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white" title="Sampai tanggal (kosongkan jika satu hari)">
-                                <input type="text" id="al-libur-ket" placeholder="Keterangan (mis. Libur Idul Fitri)" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                        <div class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <p class="text-xs font-extrabold text-navy">2. Kalender pendidikan (otomatis)</p>
+                            <p class="text-[11px] text-slate-500">${isFull ? 'Full 1 Tahun: Jul 2026 – Jun 2027' : `Semester ${sem}: ${fmtTglPendek(d.mulai)} – ${fmtTglPendek(d.selesai)}`}. Libur terbaca dari kalender TP 2026/2027 (${liburTampil.length} hari).</p>
+                            <div class="print-expand max-h-56 overflow-y-auto">
+                                <table class="doc-table text-xs"><thead><tr><th>Tanggal</th><th>Keterangan</th><th class="no-print w-16">Hapus</th></tr></thead>
+                                <tbody>${liburTampil.map(x => `<tr><td class="font-bold">${x.tgl}</td><td>${escEd(x.ket)}</td><td class="no-print text-center"><button type="button" onclick="alokasiHapusLibur('${x.tgl}')" class="text-red-600 text-[11px] font-bold hover:underline">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3">Belum ada libur.</td></tr>'}</tbody></table>
+                            </div>
+                            <div class="no-print grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                                <input type="date" id="al-libur-dari" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                                <input type="date" id="al-libur-sampai" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                                <input type="text" id="al-libur-ket" placeholder="Keterangan libur tambahan" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
                             </div>
                             <button type="button" onclick="alokasiTambahLibur()" class="no-print bg-navy text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">+ Tambah libur</button>
-                            <div class="max-h-56 overflow-y-auto">
-                                ${d.libur.length ? `<table class="doc-table"><thead><tr><th>Tanggal</th><th>Keterangan</th><th class="no-print w-16">Hapus</th></tr></thead><tbody>
-                                    ${d.libur.map(x => `<tr><td class="text-xs font-bold">${x.tgl}</td><td class="text-xs">${escEd(x.ket)}</td><td class="no-print text-center"><button type="button" onclick="alokasiHapusLibur('${x.tgl}')" class="text-red-600 text-[11px] font-bold hover:underline">Hapus</button></td></tr>`).join('')}
-                                </tbody></table>` : '<p class="text-xs text-slate-500">Belum ada hari libur.</p>'}
-                            </div>
                         </div>
                     </div>
                     <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                        <p class="text-xs font-extrabold text-navy">4. Hasil perhitungan hari efektif & JP</p>
+                        <p class="text-xs font-extrabold text-navy">Ringkasan seluruh kelas / rombel yang diampu (Semester 1, Semester 2, dan Setahun)</p>
+                        ${renderRingkasanRombel(sp)}
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <p class="text-xs font-extrabold text-navy">3. Rekap kalender tahun pelajaran 2026/2027 (HK = hari kalender, HM = hari Minggu, HL = hari libur, HE = hari efektif)</p>
+                        <div class="overflow-x-auto"><table class="doc-table text-xs">
+                            <thead><tr><th>Bulan</th><th>HK</th><th>HM</th><th>HL</th><th>HE</th><th>Resmi (HK/HM/HL/HE)</th><th>Keterangan</th></tr></thead>
+                            <tbody>${rekapBaris}</tbody></table></div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">${gridKal}</div>
+                        <p class="text-[10px] text-slate-500">Kotak indigo = pertemuan Bahasa Inggris (${escEd(activeRb.label)}); merah muda = libur; abu-abu = Minggu.</p>
+                    </div>
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-xs font-extrabold text-navy">4. Hasil perhitungan hari efektif &amp; JP (berlaku untuk semua kelas)</p>
+                            ${semuaRombel.length > 1 ? `<div class="no-print flex items-center gap-1.5 text-xs">
+                                <span class="text-slate-500 font-semibold">Tinjau Rombel:</span>
+                                <select onchange="switchRombel(this.value)" class="border border-slate-300 rounded-lg px-2 py-1 bg-white font-bold text-navy">
+                                    ${semuaRombel.map(rb => `<option value="${rb.id}" ${rb.id === sp.activeRombelId ? 'selected' : ''}>${escEd(rb.label)} (Kelas ${escEd(rb.grade)})</option>`).join('')}
+                                </select>
+                            </div>` : ''}
+                        </div>
                         ${hasilHtml}
+                        ${mingguHtml ? `<p class="text-xs font-extrabold text-navy pt-2">Minggu efektif (${escEd(activeRb.label)})</p>${mingguHtml}` : ''}
+                        ${tpTablesList ? `<p class="text-xs font-extrabold text-navy pt-2">Alokasi waktu per bab (Prota/Promes) — Semua Jenjang yang Diampu</p>${tpTablesList}` : ''}
+                        ${k ? renderKeteranganHarian(k) : ''}
                     </div>
                 </div>`;
+        }
+
+        function renderKeteranganHarian(k) {
+            if (!k || !k.harian || !k.harian.length) return '';
+            const warna = { pelajaran: 'bg-indigo-50 text-indigo-900', efektif: 'bg-emerald-50 text-emerald-900', libur: 'bg-rose-50 text-rose-900', agenda: 'bg-amber-50 text-amber-900', akhirPekan: 'bg-slate-100 text-slate-500' };
+            const label = { pelajaran: 'Pelajaran Inggris', efektif: 'Efektif', libur: 'Libur', agenda: 'Agenda (tanpa KBM)', akhirPekan: 'Akhir pekan' };
+            return `<div class="mt-3">
+                <p class="text-xs font-extrabold text-navy mb-1">Keterangan harian (setiap hari dalam semester)</p>
+                <div class="print-expand max-h-96 overflow-auto border border-slate-200 rounded-xl">
+                <table class="doc-table text-xs">
+                    <thead class="sticky top-0"><tr><th class="w-36">Tanggal</th><th class="w-20">Hari</th><th class="w-16">Minggu</th><th class="w-36">Status</th><th>Keterangan</th></tr></thead>
+                    <tbody>${k.harian.map(h => `<tr class="${warna[h.status] || ''}">
+                        <td class="font-bold">${fmtTglPendek(h.tgl)} ${h.tgl.slice(0, 4)}</td>
+                        <td>${h.hari}</td>
+                        <td class="text-center">${h.minggu}</td>
+                        <td class="font-bold">${label[h.status] || h.status}</td>
+                        <td>${escEd(h.ket)}</td>
+                    </tr>`).join('')}</tbody>
+                </table></div>
+            </div>`;
+        }
+
+        function renderKeteranganTabel(sp, sem) {
+            const k = keteranganAktif(Object.assign({}, sp, { activeSemester: sem }));
+            if (!k) return '<p class="text-xs text-slate-500">Belum ada keterangan. Isi tanggal mulai/selesai, jadwal (hari & JP), dan libur, atau unggah kalender & jadwal. Keterangan dibuat otomatis.</p>';
+            const baris = Object.keys(k.tp).map(code => {
+                const t = k.tp[code];
+                return `<tr>
+                    <td class="font-bold text-xs">${escEd(code)}</td>
+                    <td class="text-xs">${escEd(t.bab)}</td>
+                    <td class="text-xs text-center">${t.mulai ? fmtTglPendek(t.mulai) + ' – ' + fmtTglPendek(t.selesai) : '-'}</td>
+                    <td class="text-xs text-center">${t.sesi.length} pertemuan</td>
+                    <td class="text-xs text-center">${t.jpKebutuhan} JP</td>
+                    <td class="text-xs text-center">${t.kurang ? '<span class="text-rose-700 font-bold">Sesi kurang</span>' : '<span class="text-emerald-700 font-bold">Cukup</span>'}</td>
+                </tr>`;
+            }).join('');
+            return `<p class="text-[11px] text-slate-600">${k.totalSesi} pertemuan pelajaran Bahasa Inggris (±${k.jpPerSesi} JP per pertemuan), total ${k.totalJp} JP. Dibuat ${new Date(k.dibuat).toLocaleString('id-ID')}.</p>
+                <div class="overflow-x-auto"><table class="doc-table">
+                    <thead><tr><th>Kode TP</th><th>Bab</th><th>Tanggal pelaksanaan</th><th>Pertemuan</th><th>JP kurikulum</th><th>Status</th></tr></thead>
+                    <tbody>${baris || '<tr><td colspan="6" class="text-center text-slate-500">Tidak ada TP semester ini.</td></tr>'}</tbody>
+                </table></div>${renderKeteranganHarian(k)}`;
         }
 
         function cetakModulPdf(id) {
@@ -4523,6 +5301,15 @@
                 document.getElementById(id).style.display = hideDocChrome ? 'none' : '';
             });
 
+            const gradeOrder = { 'VII': 1, 'VIII': 2, 'IX': 3 };
+            const allowedGradesMeta = getAllowedGrades(sp);
+            const semuaRombelMeta = Object.values(sp.rombels || {}).filter(x => allowedGradesMeta.includes(x.grade));
+            const rawJenjangList = [...new Set(semuaRombelMeta.length ? semuaRombelMeta.map(x => x.grade) : allowedGradesMeta)];
+            rawJenjangList.sort((a, b) => (gradeOrder[a] || 99) - (gradeOrder[b] || 99));
+            const semuaJenjangMeta = rawJenjangList.join(', ') || sp.activeGrade;
+            const PER_CLASS_MODULES = ['data-kelas', 'daftar-nilai', 'presensi', 'deskripsi-rapor', 'rekap-rapor'];
+            const isPerClassMod = PER_CLASS_MODULES.includes(modId);
+
             document.getElementById('doc-meta-header').innerHTML = `
                 <div class="text-center mb-4">
                     <h3 class="text-base sm:text-lg font-extrabold uppercase text-navy underline">${modObj.title}</h3>
@@ -4534,7 +5321,7 @@
                         <td class="w-32 font-semibold py-0.5">Mata Pelajaran</td><td class="w-3">:</td><td>Bahasa Inggris</td>
                     </tr>
                     <tr>
-                        <td class="font-semibold py-0.5">Kelas / Rombel</td><td>:</td><td>${r.label} (Kode: <strong>${r.classCode}</strong>)</td>
+                        <td class="font-semibold py-0.5">Kelas / Rombel</td><td>:</td><td>${isPerClassMod ? `${escEd(r.label)} (Kode: <strong>${escEd(r.classCode)}</strong>)` : escEd(semuaJenjangMeta)}</td>
                         <td class="font-semibold py-0.5">Semester</td><td>:</td><td>${sp.activeSemester === 'ALL' ? '1 (Ganjil) & 2 (Genap)' : sp.activeSemester === '1' ? '1 (Ganjil)' : '2 (Genap)'}</td>
                     </tr>
                 </table>
@@ -4709,7 +5496,7 @@
                 }
 
                 case 'modul-ajar': {
-                    if (sp.selectedChapterIdx >= allGradeTps.length) sp.selectedChapterIdx = 0;
+                    if (!(Number(sp.selectedChapterIdx) >= 0) || sp.selectedChapterIdx >= allGradeTps.length) sp.selectedChapterIdx = 0;
                     const ch = allGradeTps[sp.selectedChapterIdx];
                     const gradeResources = sp.uploadedResources.filter(res => res.grade === sp.activeGrade);
 
@@ -4802,7 +5589,7 @@
                 }
 
                 case 'lkpd': {
-                    if (sp.selectedLkpdIdx >= allGradeTps.length) sp.selectedLkpdIdx = 0;
+                    if (!(Number(sp.selectedLkpdIdx) >= 0) || sp.selectedLkpdIdx >= allGradeTps.length) sp.selectedLkpdIdx = 0;
                     const ch = allGradeTps[sp.selectedLkpdIdx];
                     bodyEl.innerHTML = `
                         <div class="no-print flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -5069,18 +5856,19 @@
                 }
 
                 case 'presensi': {
+                    setTimeout(pulihkanGulirPresensi, 0);
                     bodyEl.innerHTML = `
                         <div class="no-print bg-blue-50 border border-blue-200 rounded-xl p-3 mb-3 text-xs text-navy flex flex-wrap items-center justify-between gap-2">
                             <span>Klik sel pertemuan <strong>P1 – P30</strong> untuk mengubah status (<strong>H</strong> = Hadir, <strong>S</strong> = Sakit, <strong>I</strong> = Izin, <strong>A</strong> = Alpa). Kolom <strong>Nama Siswa</strong> terkunci saat digeser ke kanan.</span>
                             <span class="font-extrabold text-royal">30 Pertemuan Aktif</span>
                         </div>
-                        <div class="overflow-x-auto border border-slate-300 rounded-xl relative">
+                        <div id="presensi-box" class="presensi-box border border-slate-300 rounded-xl relative">
                             <table class="doc-table text-xs min-w-[1150px] print-fit print-presensi">
                                 <thead>
                                     <tr>
                                         <th class="sticky left-0 z-20 bg-slate-100 w-10 min-w-[40px]">No</th>
                                         <th class="sticky left-[40px] z-20 bg-slate-100 min-w-[185px] text-left shadow-[2px_0_5px_-2px_rgba(0,0,0,0.12)]">Nama Peserta Didik</th>
-                                        ${Array.from({ length: 30 }, (_, i) => `<th class="w-8 min-w-[32px]">P${i + 1}</th>`).join('')}
+                                        ${Array.from({ length: 30 }, (_, i) => { const kt = keteranganAktif(sp); const tg = kt && kt.sesi[i]; return `<th class="w-8 min-w-[32px]">P${i + 1}${tg ? `<br><span class="block text-[8px] font-normal text-slate-500 leading-none">${fmtTglPendek(tg.tgl)}</span>` : ''}</th>`; }).join('')}
                                         <th class="w-10 bg-amber-50">S</th>
                                         <th class="w-10 bg-blue-50">I</th>
                                         <th class="w-10 bg-red-50">A</th>
@@ -5181,6 +5969,8 @@
                 case 'template-kelas':
                 default: {
                     const semLabel = sp.activeSemester === 'ALL' ? '1 (Ganjil) & 2 (Genap)' : sp.activeSemester === '1' ? '1 (Ganjil)' : '2 (Genap)';
+                    const isTemplateKelas = modId === 'template-kelas';
+                    const supervisiKelasLabel = isTemplateKelas ? r.label : semuaJenjangMeta;
                     bodyEl.innerHTML = `
                         <!-- COVER / SAMPUL ADMINISTRASI -->
                         <div class="border-4 border-double border-slate-800 rounded-sm p-8 sm:p-12 mb-6 text-center flex flex-col items-center justify-between gap-8" style="min-height: 24cm; page-break-after: always; break-after: page;">
@@ -5192,7 +5982,7 @@
                                 <h1 class="font-display font-extrabold text-2xl sm:text-3xl uppercase text-slate-900 leading-tight">Administrasi Pembelajaran</h1>
                                 <h2 class="font-display font-extrabold text-xl sm:text-2xl uppercase text-royal">Bahasa Inggris</h2>
                                 <div class="w-24 h-1 bg-slate-800 mx-auto my-4"></div>
-                                <p class="text-sm font-bold text-slate-800">Kelas ${r.label}</p>
+                                <p class="text-sm font-bold text-slate-800">Kelas / Rombel : ${escEd(supervisiKelasLabel)}</p>
                                 <p class="text-sm font-semibold text-slate-700">Semester ${semLabel}</p>
                                 <p class="text-sm font-semibold text-slate-700">Tahun Pelajaran ${sp.profile.tahunAjaran}</p>
                             </div>
@@ -5217,7 +6007,7 @@
                             <table class="w-full text-sm">
                                 <tr><td class="w-44 py-1 font-semibold">Satuan Pendidikan</td><td class="w-3">:</td><td>${sp.profile.sekolah}</td></tr>
                                 <tr><td class="py-1 font-semibold">Mata Pelajaran</td><td>:</td><td>Bahasa Inggris</td></tr>
-                                <tr><td class="py-1 font-semibold">Kelas</td><td>:</td><td>${r.label}</td></tr>
+                                <tr><td class="py-1 font-semibold">Kelas / Rombel</td><td>:</td><td>${escEd(supervisiKelasLabel)}</td></tr>
                                 <tr><td class="py-1 font-semibold">Semester</td><td>:</td><td>${semLabel}</td></tr>
                                 <tr><td class="py-1 font-semibold">Disusun oleh</td><td>:</td><td>${sp.profile.nama} (NIP. ${sp.profile.nip})</td></tr>
                             </table>
@@ -5253,7 +6043,7 @@
                         </div>
 
                         <div class="p-4 bg-mint-bg/60 border border-green-300 rounded-2xl mb-4 text-xs sm:text-sm text-navy">
-                            <strong>Bundel Administrasi Supervisi &amp; Kelas (${r.label}):</strong> Seluruh dokumen perencanaan, pelaksanaan, penilaian, TKA, dan presensi 30 pertemuan telah terintegrasi dan siap dicetak PDF atau diunduh ke Microsoft Word.
+                            <strong>Bundel Administrasi Supervisi &amp; Kelas (${escEd(supervisiKelasLabel)}):</strong> Seluruh dokumen perencanaan, pelaksanaan, penilaian, TKA, dan presensi 30 pertemuan telah terintegrasi dan siap dicetak PDF atau diunduh ke Microsoft Word.
                         </div>
                         <table class="doc-table">
                             <thead>
@@ -5645,10 +6435,21 @@
             const r = getActiveRombel();
             const st = r.students.find(s => s.id === studentId);
             if (!st) return;
+            const box = document.getElementById('presensi-box');
+            state.presensiGulir = box ? { x: box.scrollLeft, y: box.scrollTop } : null;
             const cur = st.att[pIdx] || 'H';
             st.att[pIdx] = order[(order.indexOf(cur) + 1) % order.length];
             persist();
             renderWorkspace('presensi');
+        }
+
+        // Setelah tabel presensi dirender ulang, kembalikan posisi gulir yang tadi dilihat guru
+        function pulihkanGulirPresensi() {
+            const g = state.presensiGulir;
+            if (!g) return;
+            state.presensiGulir = null;
+            const box = document.getElementById('presensi-box');
+            if (box) { box.scrollLeft = g.x; box.scrollTop = g.y; }
         }
 
         // =========================================================================
@@ -5702,6 +6503,12 @@
         }
 
         // Kelas yang diampu -> jenjang belajar ('7','8','9')
+        // Tanggal pertemuan dari keterangan alokasi waktu (semester & kelas aktif)
+        function jurnalKeteranganSesi(sp) {
+            const k = keteranganAktif(sp);
+            return k && k.sesi ? k.sesi : null;
+        }
+
         function jurnalKelasDiampu(sp) {
             return Object.values(sp.rombels || {}).map(rb => ({
                 label: rb.label || rb.id,
@@ -5738,18 +6545,34 @@
 
         function renderJurnalGuru(sp) {
             jurnalMigrasi(sp);
+            // Reset ulang tanggal harian Sem 1 dan Sem 2 agar sesuai tanggal awal Semester 1 & alokasi waktu
+            if ((!sp.jurnalResetSyncV1 || !(sp.jurnalAutoSem || {})['1'] || !(sp.jurnalAutoSem || {})['2']) && Object.keys(sp.rombels || {}).length) {
+                jurnalIsiOtomatis(true, true);
+            }
+            const d1 = alokasiDataSem(sp, '1');
+            const d2 = alokasiDataSem(sp, '2');
+            const kAll = keteranganAktif(Object.assign({}, sp, { activeSemester: 'ALL' }));
+            const semuaSesi = (kAll && kAll.sesi) || jurnalKeteranganSesi(sp) || [];
+            const awalSem1Tgl = (semuaSesi[0] && semuaSesi[0].tgl) || d1.mulai || ((sp.jurnal || [])[0] && sp.jurnal[0].date) || '2026-07-13';
+            const batasSem2Tgl = d2.mulai || '2027-01-01';
+
             const kelas = jurnalKelasDiampu(sp);
             const kelasLabel = kelas.map(k => k.label);
             const filter = state.jurnalFilter || 'SEMUA';
-            const hariList = (sp.jurnal || []).filter(d => filter === 'SEMUA' || d.sesi.some(s => s.kelas === filter));
+            const filterSem = state.jurnalSemFilter || 'SEMUA';
+            const hariList = (sp.jurnal || []).filter(d => {
+                const matchKelas = filter === 'SEMUA' || d.sesi.some(s => s.kelas === filter || s.kelas === 'Semua Kelas');
+                const isSem1 = String(d.date || '') < batasSem2Tgl;
+                const matchSem = filterSem === 'SEMUA' || (filterSem === '1' ? isSem1 : !isSem1);
+                return matchKelas && matchSem;
+            });
             if (!jurnalKurikulum()) {
                 efnEdRequest(() => renderWorkspace('jurnal-mengajar'));
             }
             const editHari = state.jurnalEditId ? (sp.jurnal || []).find(x => String(x.id) === String(state.jurnalEditId)) : null;
-            const tglForm = editHari ? editHari.date : new Date().toISOString().slice(0, 10);
+            const tglForm = editHari ? editHari.date : awalSem1Tgl;
             const semuaKeyKelas = [...new Set(kelas.map(k => k.key))];
             const bukaBabUmum = semuaKeyKelas.length ? `${semuaKeyKelas[0]}|0` : '';
-            const jenjangBaris = (k) => k.key;
             const barisKelas = kelas.map((k, i) => {
                 const sesi = editHari ? editHari.sesi.find(s => s.kelas === k.label) : null;
                 const babSel = sesi && sesi.g ? `${sesi.g}|${sesi.ci}` : `${k.key}|0`;
@@ -5769,41 +6592,55 @@
                         ${editHari ? '<button type="button" onclick="jurnalBatalEdit()" class="text-xs font-bold text-slate-600 hover:underline cursor-pointer">Batal edit</button>' : ''}
                     </div>
                     ${!jurnalKurikulum() ? '<p class="text-xs text-amber-700 font-bold">⏳ Memuat bab & pertemuan dari pembelajaran interaktif...</p>' : ''}
+                    ${(() => { const saran = jurnalSaranTanggal(sp); return saran.length ? `<div class="flex flex-wrap items-center gap-1.5 text-[11px]"><span class="font-bold text-navy">Saran tanggal dari jadwal:</span>${saran.map(x => `<button type="button" onclick="document.getElementById('jn-tgl-all').value='${x.tgl}'" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold cursor-pointer">${x.label}</button>`).join('')}</div>` : '<p class="text-[11px] text-slate-500">Belum ada keterangan jadwal. Isi di menu Alokasi Waktu.</p>'; })()}
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <div class="flex items-center gap-2 text-xs"><span class="font-bold">Tanggal</span><input type="date" id="jn-tgl-all" value="${tglForm}" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></div>
+                        <select onchange="if(this.value) document.getElementById('jn-tgl-all').value=this.value" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0" title="Pilih tanggal pertemuan dari keterangan alokasi waktu (Sem 1 & 2)">
+                            <option value="">Pilih tanggal pertemuan (Sem 1 & 2)…</option>
+                            ${semuaSesi.map(x => `<option value="${x.tgl}">P${x.no} • ${x.hari}, ${fmtTglPendek(x.tgl)} ${x.tgl.slice(0, 4)}</option>`).join('')}
+                        </select>
                         <select id="jn-bab-all" onchange="jnBabUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${kelas.length ? kelasLabel.length && semuaKeyKelas.map(kk => jurnalOpsiBab(kk, bukaBabUmum)).join('') : ''}</select>
                         <select id="jn-pert-all" onchange="jnPertUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${jurnalOpsiPert(semuaKeyKelas[0], 0, 0)}</select>
                         <input type="text" id="jn-act" value="${escEd(editHari ? '' : '')}" placeholder="Kegiatan (kosong = ikuti pertemuan)" class="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white">
                     </div>
                     <p class="text-[11px] font-bold text-navy">Centang kelas yang mengajar pada tanggal ini. Pilih jam ke, bab, dan pertemuan untuk tiap kelas. Isian atas otomatis terisi ke kelas yang dicentang.</p>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">${barisKelas || '<p class="text-xs text-red-600">Belum ada kelas. Tambah kelas di menu Data Kelas Saya.</p>'}</div>
-                    <div class="flex justify-end">
+                    <div class="flex flex-wrap justify-end gap-2">
+                        <button type="button" onclick="jurnalIsiOtomatis(false, true)" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">🔄 Reset &amp; Isi Ulang Tanggal Harian (Sem 1 &amp; 2)</button>
                         <button type="button" onclick="addTeacherJournal(event)" class="${editHari ? 'bg-amber-600 hover:bg-amber-700' : 'bg-navy'} text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">${editHari ? '💾 Simpan Perubahan' : '+ Tambah Jurnal'}</button>
                     </div>
                 </div>
                 <div class="no-print flex flex-wrap items-center gap-2 mb-3 text-xs font-bold text-navy">
+                    <span>Semester:</span>
+                    <select onchange="state.jurnalSemFilter=this.value; renderWorkspace('jurnal-mengajar');" class="border border-slate-300 rounded-xl px-2 py-1 bg-white">
+                        <option value="SEMUA" ${filterSem === 'SEMUA' ? 'selected' : ''}>Sem 1 &amp; Sem 2 (Full 1 Tahun)</option>
+                        <option value="1" ${filterSem === '1' ? 'selected' : ''}>Semester 1 (Ganjil)</option>
+                        <option value="2" ${filterSem === '2' ? 'selected' : ''}>Semester 2 (Genap)</option>
+                    </select>
                     <span>Tampilkan kelas:</span>
                     <select onchange="state.jurnalFilter=this.value; renderWorkspace('jurnal-mengajar');" class="border border-slate-300 rounded-xl px-2 py-1 bg-white">
                         <option value="SEMUA" ${filter === 'SEMUA' ? 'selected' : ''}>Semua kelas</option>
                         ${kelasLabel.map(k => `<option value="${escEd(k)}" ${filter === k ? 'selected' : ''}>${escEd(k)}</option>`).join('')}
                     </select>
-                    <span class="text-slate-500">Kegiatan & refleksi bisa diklik untuk diedit langsung.</span>
+                    <span class="text-slate-500">Kegiatan &amp; refleksi bisa diklik untuk diedit langsung.</span>
                 </div>
                 <div class="overflow-x-auto"><table class="doc-table">
                     <thead><tr>
                         <th class="w-8">No</th><th class="w-24">Hari &amp; Tanggal</th><th class="w-24">Kelas</th><th class="w-16">Jam</th>
-                        <th class="w-56">Bab (TP)</th><th class="w-56">Pertemuan</th>
-                        <th style="min-width:14rem">Kegiatan Pembelajaran</th><th class="w-40">Refleksi</th><th class="w-24 no-print">Aksi</th>
+                        <th class="w-56">Bab (TP)</th><th class="w-56">Pertemuan / Status</th>
+                        <th style="min-width:14rem">Kegiatan Pembelajaran / Keterangan Harian</th><th class="w-40">Refleksi</th><th class="w-24 no-print">Aksi</th>
                     </tr></thead>
                     <tbody>
                         ${hariList.length ? hariList.map((d, idx) => {
-                            const sesi = d.sesi.filter(s => filter === 'SEMUA' || s.kelas === filter);
-                            return sesi.map((s, si) => `
-                            <tr class="${editHari && editHari.id === d.id ? 'bg-amber-50' : ''} ${si === 0 ? 'border-t-4 border-slate-300' : ''}">
+                            const sesi = d.sesi.filter(s => filter === 'SEMUA' || s.kelas === filter || s.kelas === 'Semua Kelas');
+                            return sesi.map((s, si) => {
+                                const isAgendaOrLibur = s.kelas === 'Semua Kelas';
+                                return `
+                            <tr class="${isAgendaOrLibur ? 'bg-amber-50/70' : (editHari && editHari.id === d.id ? 'bg-amber-50' : '')} ${si === 0 ? 'border-t-4 border-slate-300' : ''}">
                                 ${si === 0 ? `<td rowspan="${sesi.length}" class="text-center align-top font-bold">${idx + 1}</td>
                                 <td rowspan="${sesi.length}" class="align-top"><div class="text-[11px] font-black text-indigo-800 leading-tight">${jurnalHari(d.date)}</div><input type="date" value="${d.date || ''}" onchange="jurnalUbahTgl('${d.id}',this.value)" class="w-full border-0 bg-transparent text-[11px] font-bold p-0"></td>` : ''}
                                 <td class="align-top text-xs font-bold">${escEd(s.kelas)}<button type="button" onclick="jurnalHapusSesi('${d.id}','${s.id}')" class="no-print ml-1 text-red-600 text-[11px] font-bold cursor-pointer" title="Hapus sesi ini">×</button></td>
-                                <td class="align-top text-xs">${escEd(s.jam)}</td>
+                                <td class="align-top text-xs">${Number(s.jam) ? escEd(s.jam) : '–'}</td>
                                 <td class="align-top text-xs font-bold">${escEd(s.tp || '-')}</td>
                                 <td class="align-top text-xs">${escEd(s.pert || '-')}</td>
                                 <td class="align-top"><div contenteditable="true" class="outline-none focus:bg-amber-50 rounded px-1 min-h-[1.2em]" onblur="jurnalUbahSesi('${d.id}','${s.id}','activity',this.innerText.trim())">${escEd(s.activity || '')}</div></td>
@@ -5814,10 +6651,30 @@
                                         <button type="button" onclick="jurnalHapus('${d.id}')" class="w-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer">🗑 Hapus</button>
                                     </div>
                                 </td>` : ''}
-                            </tr>`).join('');
+                            </tr>`;
+                            }).join('');
                         }).join('') : '<tr><td colspan="9" class="text-center text-slate-500">Belum ada jurnal.</td></tr>'}
                     </tbody>
                 </table></div>`;
+        }
+
+        // Saran tanggal pelajaran dari keterangan semua kelas yang diampu (Sem 1 & Sem 2)
+        function jurnalSaranTanggal(sp) {
+            const hasil = [];
+            const seen = new Set();
+            ['1', '2'].forEach(sem => {
+                const d = alokasiDataSem(sp, sem);
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    const k = generateKeterangan(sp, sem, d, rb);
+                    (k ? k.sesi : []).forEach(x => {
+                        if (!seen.has(x.tgl)) {
+                            seen.add(x.tgl);
+                            hasil.push({ tgl: x.tgl, label: fmtTglPendek(x.tgl) + ' ' + x.hari.slice(0, 3) });
+                        }
+                    });
+                });
+            });
+            return hasil.sort((a, b) => a.tgl.localeCompare(b.tgl)).slice(0, 14);
         }
 
         function jnBabUmum(nilai) {
@@ -5867,7 +6724,7 @@
             if (e) e.preventDefault();
             const sp = getActiveSpace();
             jurnalMigrasi(sp);
-            const tgl = document.getElementById('jn-tgl-all').value || new Date().toISOString().slice(0, 10);
+            const tgl = document.getElementById('jn-tgl-all').value || alokasiDataSem(sp, '1').mulai || '2026-07-13';
             const actUmum = document.getElementById('jn-act').value.trim();
             const pilih = Array.from(document.querySelectorAll('.jn-kelas:checked')).map(c => {
                 const q = (sel) => document.querySelector(`${sel}[data-kelas="${CSS.escape(c.value)}"]`);
@@ -5910,6 +6767,93 @@
             persist();
             renderWorkspace('jurnal-mengajar');
             showToast(editId ? 'Jurnal diperbarui.' : `Jurnal ${tgl}: ${pilih.length} sesi kelas disimpan.`);
+        }
+
+        // Reset & isi ulang jurnal otomatis dari alokasi waktu Semester 1 & Semester 2 (mulai dari tanggal awal Semester 1)
+        function jurnalIsiOtomatis(senyap, resetUlang = true) {
+            const sp = getActiveSpace();
+            sp.jurnalV2 = true;
+            // Isian guru pada entri otomatis (jam, kegiatan, refleksi) disimpan agar tidak hilang saat dibuat ulang
+            const simpanIsian = {};
+            if (resetUlang) {
+                jurnalMigrasi(sp);
+                (sp.jurnal || []).forEach(h => h.sesi.forEach(x => {
+                    if (x.otomatis) simpanIsian[h.date + '|' + x.kelas + '|' + x.pert] = { jam: x.jam, activity: x.activity, reflection: x.reflection };
+                }));
+                // Hanya entri otomatis yang dihapus; entri manual guru tetap ada
+                sp.jurnal = (sp.jurnal || []).map(h => Object.assign({}, h, { sesi: h.sesi.filter(x => !x.otomatis) })).filter(h => h.sesi.length);
+                state.jurnalEditId = null;
+            } else {
+                jurnalMigrasi(sp);
+            }
+            const seqBaru = () => (sp.jurnal || []).reduce((m, x) => Math.max(m, Number(x.seq) || 0), 0) + 1;
+            sinkronTahunSemester2(sp);
+            const sems = ['1', '2'];
+            let tambah = 0, lewat = 0;
+
+            sems.forEach(sem => {
+                const d = alokasiDataSem(sp, sem);
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    const k = generateKeterangan(sp, sem, d, rb);
+                    if (!k) return;
+                    k.harian.forEach(h => {
+                        if (h.status === 'akhirPekan' || h.status === 'efektif') return;
+                        let hari = sp.jurnal.find(x => x.date === h.tgl);
+                        if (!hari) {
+                            hari = { id: ts() + Math.random().toString(36).slice(2, 6), seq: seqBaru(), date: h.tgl, sesi: [] };
+                            sp.jurnal.push(hari);
+                        }
+                        if (h.status === 'libur' || h.status === 'agenda') {
+                            if (hari.sesi.some(q => q.kelas === 'Semua Kelas' && q.activity === h.ket)) { lewat++; return; }
+                            hari.sesi.push({
+                                id: ts() + Math.random().toString(36).slice(2, 6),
+                                kelas: 'Semua Kelas',
+                                jam: 0,
+                                tp: h.status === 'libur' ? 'Libur Kalender Pendidikan' : 'Agenda Sekolah',
+                                kode: '',
+                                pert: h.hari,
+                                activity: h.ket,
+                                reflection: '-',
+                                otomatis: true
+                            });
+                            tambah++;
+                            return;
+                        }
+                        if (h.status === 'pelajaran') {
+                            const sx = k.sesi.find(s => s.tgl === h.tgl);
+                            if (!sx) return;
+                            if (hari.sesi.some(q => q.kelas === rb.label)) { lewat++; return; }
+                            const judul = sx.jenis === 'materi' ? `Materi pertemuan ${sx.pert}` : (sx.label || PROMES_JENIS[sx.jenis]);
+                            const isian = simpanIsian[h.tgl + '|' + rb.label + '|' + sx.label] || {};
+                            hari.sesi.push({
+                                id: ts() + Math.random().toString(36).slice(2, 6),
+                                kelas: rb.label,
+                                jam: isian.jam !== undefined ? isian.jam : 0,
+                                tp: sx.bab || '-',
+                                kode: sx.kode || '',
+                                pert: sx.label,
+                                activity: isian.activity !== undefined ? isian.activity : judul,
+                                reflection: isian.reflection !== undefined ? isian.reflection : 'Terlaksana dengan baik',
+                                otomatis: true
+                            });
+                            tambah++;
+                        }
+                    });
+                });
+                sp.jurnalAutoSem = sp.jurnalAutoSem || {};
+                sp.jurnalAutoSem[sem] = true;
+            });
+
+            sp.jurnal.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+            sp.jurnal.forEach((h, idx) => {
+                h.seq = idx + 1;
+                h.sesi.sort((x, y) => x.kelas.localeCompare(y.kelas));
+            });
+            sp.jurnalResetSyncV1 = true;
+            persist();
+            if (senyap) return;
+            renderWorkspace('jurnal-mengajar');
+            showToast(`Tanggal harian Jurnal Sem 1 & 2 di-reset: ${tambah} entri disusun sesuai Alokasi Waktu.`);
         }
 
         function jurnalUbahTgl(id, nilai) {
@@ -5981,7 +6925,15 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${modObj.title.replace(/[^a-zA-Z0-9]/g, '_')}_${r.id}.doc`;
+            const perClassExportMods = ['data-kelas', 'daftar-nilai', 'presensi', 'deskripsi-rapor', 'rekap-rapor', 'template-kelas'];
+            const gradeOrderExp = { 'VII': 1, 'VIII': 2, 'IX': 3 };
+            const allowedExp = getAllowedGrades(sp);
+            const rombelExp = Object.values(sp.rombels || {}).filter(x => allowedExp.includes(x.grade));
+            const jenjangExp = [...new Set(rombelExp.length ? rombelExp.map(x => x.grade) : allowedExp)]
+                .sort((a, b) => (gradeOrderExp[a] || 99) - (gradeOrderExp[b] || 99))
+                .join('_') || r.grade;
+            const fileScopeSuffix = perClassExportMods.includes(activeModuleId) ? r.id : jenjangExp;
+            a.download = `${modObj.title.replace(/[^a-zA-Z0-9]/g, '_')}_${fileScopeSuffix}.doc`;
             a.click();
             URL.revokeObjectURL(url);
             showToast('Dokumen Word (.doc) berhasil diunduh!');
@@ -6166,7 +7118,7 @@
                 `;
             } else if (ui.tab === 'flashcard' && activeCh) {
                 const list = activeCh.vocab || [];
-                const idx = ui.fcIndex % list.length;
+                const idx = (Number(ui.fcIndex) || 0) % Math.max(1, list.length);
                 const card = list[idx];
                 contentEl.innerHTML = `
                     <div class="max-w-md mx-auto bg-white border border-cream-border rounded-3xl p-6 text-center shadow-sm space-y-4">
