@@ -4625,7 +4625,7 @@ function pdfJadwalGuru(grid, kode) {
                 window.efnPdfUrl = URL.createObjectURL(file);
                 state.alokasiKonfirmasi = {
                     nama: file.name, dibacaPada: new Date().toISOString(),
-                    sem: sp.activeSemester === '2' ? '2' : '1', kode: '10', mode: 'saya',
+                    sem: 'ALL', kode: '10', mode: 'saya',
                     agenda, rekap, grid, tambahan: '', guru: pdfGuruDaftar(items)
                 };
                 renderWorkspace('alokasi-waktu');
@@ -4729,6 +4729,11 @@ function pdfJadwalGuru(grid, kode) {
                 d.rombel = d.rombel || {};
                 d.rombel[rk] = { hari, dariPdf: true };
             });
+            const stsRow = kaSem.find(a => /Asesmen Sumatif Tengah Semester/i.test(a.ket));
+            const sasRow = sem === '1' ? kaSem.find(a => /Asesmen Akhir Semester/i.test(a.ket)) : kaSem.find(a => /Asesmen Sumatif Akhir Tahun/i.test(a.ket));
+            d.asesmen = {};
+            if (stsRow) d.asesmen.sts = stsRow.t0;
+            if (sasRow) d.asesmen.sas = sasRow.t0;
             d.presetAwal = true;
             d.bacaPdf = { nama: k.nama, dibacaPada: k.dibacaPada, kode: k.kode, mode: k.mode || 'saya', peringatan };
             return sem;
@@ -4781,8 +4786,15 @@ function pdfJadwalGuru(grid, kode) {
             if (!k) return;
             const sems = k.sem === 'ALL' ? ['1', '2'] : [k.sem];
             sp.guruDir = Object.assign({}, sp.guruDir || {}, k.guru || {});
+            sp.rekapResmi = {};
+            (k.rekap || []).forEach(r => {
+                const m = String(r.bulan).match(/^(\w+) (\d{4})$/);
+                const bl = m && pdfBulanDariTeks(m[1]);
+                if (bl) sp.rekapResmi[`${m[2]}-${String(bl).padStart(2, '0')}`] = { hk: r.hk, hm: r.hm, hl: r.hl, he: r.he };
+            });
             sems.forEach(sm => konfirmasiTerapkanSem(sp, k, sm, k.grid));
             sp.keterangan = {};
+            jurnalIsiOtomatis(true, true);
             persist();
             state.alokasiKonfirmasi = null;
             renderWorkspace('alokasi-waktu');
@@ -4883,7 +4895,7 @@ function pdfJadwalGuru(grid, kode) {
         }
 
         function alokasiAgendaNama(ymd, d) {
-            const daftar = (d && d.agendaPdf) || KAL_AGENDA_2627;
+            const daftar = (d && d.agendaPdf) || [];
             const x = daftar.find(a => ymd >= a[0] && ymd <= a[1]);
             return x ? x[2] : null;
         }
@@ -4904,14 +4916,20 @@ function pdfJadwalGuru(grid, kode) {
 
         // Pertama kali modul dibuka untuk semester: isi tanggal & libur dari data bawaan (seragam untuk semua kelas)
         function alokasiPresetAwal(d, sem) {
-            if (d.presetAwal) return;
-            const pre = SEMESTER_2627[sem];
-            if (pre) {
-                if (!d.mulai) d.mulai = pre.mulai;
-                if (!d.selesai) d.selesai = pre.selesai;
-            }
-            if (!d.libur || !d.libur.length) {
-                d.libur = KAL_LIBUR_2627.filter(x => (sem === '1' ? x[0] < '2027-01-01' : x[0] >= '2027-01-01')).map(x => ({ tgl: x[0], ket: x[1] }));
+            // Data awal (libur, tanggal semester, jadwal default, asesmen tetap) dihapus.
+            // Keterangan hanya berasal dari PDF yang sudah diterapkan; sekali dibersihkan, tidak diulang.
+            if (d.alokasiV3) return;
+            d.alokasiV3 = true;
+            if (!d.bacaPdf) {
+                d.libur = [];
+                d.rombel = {};
+                d.mulai = '';
+                d.selesai = '';
+                d.agendaPdf = undefined;
+                d.agendaJenis = undefined;
+                d.asesmen = undefined;
+                d.hari = {};
+                ALOK_HARI.forEach(h => { d.hari[h] = { aktif: false, jp: 2 }; });
             }
             d.rombel = d.rombel || {};
             d.presetAwal = true;
@@ -4930,7 +4948,7 @@ function pdfJadwalGuru(grid, kode) {
                 if (src && typeof src.aktif === 'boolean' && (hasSavedRb || Object.values(d.hari || {}).some(v => v && v.aktif))) {
                     hari[h] = Object.assign({}, src, { aktif: !!src.aktif, jp: Number(src.jp) || 2 });
                 } else {
-                    hari[h] = { aktif: !!JADWAL_DEFAULT_HARI[h], jp: JADWAL_DEFAULT_HARI[h] || 2 };
+                    hari[h] = { aktif: false, jp: 2 };
                 }
             });
             d.rombel[rk] = { hari };
@@ -5012,6 +5030,7 @@ function pdfJadwalGuru(grid, kode) {
             const { rk, hari: hariRb } = alokasiHariAktif(sp, d, rb);
             const kunci = sem + '|' + rk;
             const kosong = () => { sp.keterangan[kunci] = null; return null; };
+            if (!d.bacaPdf) return kosong();
             if (!d.mulai || !d.selesai) return kosong();
             const a = new Date(d.mulai + 'T00:00:00');
             const b = new Date(d.selesai + 'T00:00:00');
@@ -5060,7 +5079,7 @@ function pdfJadwalGuru(grid, kode) {
             const jpPerSesi = jpList.length ? Math.max(1, Math.round(jpList.reduce((x, y) => x + y, 0) / jpList.length)) : 2;
             const gradeRb = rb.grade || sp.activeGrade;
             const tps = getGradeTps(sp, gradeRb).filter(t => String(t.sem) === sem);
-            const asm = ASESMEN_2627[sem] || {};
+            const asm = d.asesmen || {};
 
             const sesiPreSts = asm.sts ? sesi.filter(sx => sx.tgl < asm.sts).length : 0;
             const sesiSebelumSas = sesi.filter(sx => !asm.sas || sx.tgl < asm.sas).length;
@@ -5415,13 +5434,14 @@ function pdfJadwalGuru(grid, kode) {
 
         // Rekap kalender satu tahun pelajaran (Juli 2026 - Juni 2027), dibandingkan dengan rekap resmi
         function rekapKalenderTahun(sp) {
-            const libur = new Set(KAL_LIBUR_2627.map(x => x[0]));
+            const libur = new Set();
             if (sp && sp.alokasi) {
                 ['1', '2'].forEach(sm => { const dd = sp.alokasi[sm]; if (dd && dd.libur && dd.libur.length) dd.libur.forEach(x => libur.add(x.tgl)); });
             }
+            const resmiMap = (sp && sp.rekapResmi) || {};
             const hasil = [];
             const bulanList = [[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3], [2027, 4], [2027, 5]];
-            bulanList.forEach(([y, m], i) => {
+            bulanList.forEach(([y, m]) => {
                 const last = new Date(y, m + 1, 0).getDate();
                 let hk = 0, hm = 0, hl = 0;
                 for (let dd = 1; dd <= last; dd++) {
@@ -5432,17 +5452,18 @@ function pdfJadwalGuru(grid, kode) {
                     if (libur.has(ymd)) hl++;
                 }
                 const he = hk - hm - hl;
-                const r = REKAP_RESMI_2627[i];
-                hasil.push({ bulan: r[0], hk, hm, hl, he, resmi: { hk: r[1], hm: r[2], hl: r[3], he: r[4] } });
+                const rr = resmiMap[`${y}-${String(m + 1).padStart(2, '0')}`] || null;
+                const bulan = new Date(y, m, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+                hasil.push({ bulan, hk, hm, hl, he, adaResmi: !!rr, resmi: rr || { hk: 0, hm: 0, hl: 0, he: 0 } });
             });
             return hasil;
         }
 
         // Kalender bulanan: tanggal diberi warna sesuai status (libur, akhir pekan, pelajaran, efektif)
-        function renderKalenderBulan(bulanTahun, kelas, pelajaranSet) {
+        function renderKalenderBulan(bulanTahun, kelas, pelajaranSet, liburSet) {
             const [y, m] = bulanTahun;
             const nama = new Date(y, m, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-            const libur = new Set(KAL_LIBUR_2627.map(x => x[0]));
+            const libur = liburSet || new Set();
             const awal = new Date(y, m, 1).getDay();
             const last = new Date(y, m + 1, 0).getDate();
             const cells = [];
@@ -5565,12 +5586,13 @@ function pdfJadwalGuru(grid, kode) {
             const rekapBaris = rekap.map(r => `<tr>
                 <td class="font-bold">${r.bulan}</td>
                 <td class="text-center">${r.hk}</td><td class="text-center">${r.hm}</td><td class="text-center">${r.hl}</td><td class="text-center font-bold">${r.he}</td>
-                <td class="text-center text-slate-500">${r.resmi.hk} / ${r.resmi.hm} / ${r.resmi.hl} / ${r.resmi.he}</td>
-                <td class="text-center ${r.he === r.resmi.he && r.hl === r.resmi.hl ? 'text-emerald-700' : 'text-rose-700 font-bold'}">${r.he - r.resmi.he === 0 && r.hl - r.resmi.hl === 0 ? 'Sama' : `HL ${r.hl - r.resmi.hl >= 0 ? '+' : ''}${r.hl - r.resmi.hl}, HE ${r.he - r.resmi.he >= 0 ? '+' : ''}${r.he - r.resmi.he}`}</td>
+                <td class="text-center text-slate-500">${r.adaResmi ? `${r.resmi.hk} / ${r.resmi.hm} / ${r.resmi.hl} / ${r.resmi.he}` : 'belum ada'}</td>
+                <td class="text-center ${!r.adaResmi ? 'text-slate-400' : (r.he === r.resmi.he && r.hl === r.resmi.hl ? 'text-emerald-700' : 'text-rose-700 font-bold')}">${!r.adaResmi ? '–' : (r.he - r.resmi.he === 0 && r.hl - r.resmi.hl === 0 ? 'Sama' : `HL ${r.hl - r.resmi.hl >= 0 ? '+' : ''}${r.hl - r.resmi.hl}, HE ${r.he - r.resmi.he >= 0 ? '+' : ''}${r.he - r.resmi.he}`)}</td>
             </tr>`).join('');
             const bulanKal = [[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3], [2027, 4], [2027, 5]];
             const pelajaranSet = new Set(((k && k.sesi) || []).map(x => x.tgl));
-            const gridKal = bulanKal.map(bk => renderKalenderBulan(bk, null, pelajaranSet)).join('');
+            const liburTerpakai = (sp.activeSemester === 'ALL' ? [...(alokasiDataSem(sp, '1').libur || []), ...(alokasiDataSem(sp, '2').libur || [])] : (d.libur || [])).map(x => x.tgl);
+            const gridKal = bulanKal.map(bk => renderKalenderBulan(bk, null, pelajaranSet, new Set(liburTerpakai))).join('');
 
             // Hasil
             let hasilHtml = '<p class="text-sm text-slate-500">Isi tanggal mulai dan selesai semester untuk menghitung hari efektif.</p>';
@@ -5743,7 +5765,7 @@ function pdfJadwalGuru(grid, kode) {
                         ${hasilHtml}
                         ${mingguHtml ? `<p class="text-xs font-extrabold text-navy pt-2">Minggu efektif (${escEd(activeRb.label)})</p>${mingguHtml}` : ''}
                         ${tpTablesList ? `<p class="text-xs font-extrabold text-navy pt-2">Alokasi waktu per bab (Prota/Promes) — Semua Jenjang yang Diampu</p>${tpTablesList}` : ''}
-                        ${k ? renderKeteranganHarian(k) : ''}
+                        ${k ? renderKeteranganHarian(k) : '<p class="text-xs text-slate-500 mt-2">Keterangan harian belum ada. Unggah dan terapkan PDF kalender &amp; jadwal di atas untuk mengisinya otomatis.</p>'}
                     </div>
                 </div>`;
         }
