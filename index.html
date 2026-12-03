@@ -4413,8 +4413,478 @@
         ];
         // Minggu asesmen: STS/SAS, pembahasan, dan remedial dihitung sebagai pertemuan
         const ASESMEN_2627 = { '1': { sts: '2026-09-14', sas: '2026-12-04' }, '2': { sts: '2027-03-01', sas: '2027-06-07' } };
-        function alokasiAgendaNama(ymd) {
-            const x = KAL_AGENDA_2627.find(a => ymd >= a[0] && ymd <= a[1]);
+        // ---- Parser PDF kalender & jadwal ----
+// Parser kalender & jadwal (sama dengan yang dipasang di index.html)
+const PDF_BULAN_KEY = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, jun: 6, jul: 7, agu: 8, sep: 9, okt: 10, nov: 11, des: 12 };
+
+function pdfKelompokBaris(items) {
+  const per = {};
+  items.forEach(it => { (per[it.p] = per[it.p] || []).push(it); });
+  const hasil = [];
+  Object.keys(per).sort((a, b) => a - b).forEach(p => {
+    const its = per[p].slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const baris = [];
+    its.forEach(it => {
+      const b = baris.find(z => Math.abs(z.y - it.y) <= 2);
+      if (b) b.items.push(it); else baris.push({ y: it.y, items: [it] });
+    });
+    baris.sort((a, b) => a.y - b.y).forEach(b => {
+      b.items.sort((a, c) => a.x - c.x);
+      hasil.push({ p: Number(p), y: b.y, x0: b.items[0].x, text: b.items.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim(), items: b.items });
+    });
+  });
+  return hasil;
+}
+
+function pdfBulanDariTeks(t) {
+  const k = String(t || '').toLowerCase().slice(0, 3);
+  return PDF_BULAN_KEY[k] || null;
+}
+
+// Parse satu rentang tanggal Indonesia -> { t0, t1 } (ISO) atau null
+function pdfTanggalRentang(teks) {
+  let s = String(teks).replace(/\s+/g, ' ').replace(/–|—/g, '-').trim();
+  const bagian = s.split(/\s-\s|\s-|-\s/).map(x => x.trim()).filter(Boolean);
+  const sisi = bagian.length >= 2 ? [bagian[0], bagian[bagian.length - 1]] : [s];
+  const parsSisi = (x) => {
+    const m = x.match(/^(\d{1,2})(?:\s*\/\s*(\d{1,2}))?(?:\s+([A-Za-z]+))?(?:\s+(\d{4}))?$/);
+    if (m) return { d1: +m[1], d2: m[2] ? +m[2] : null, bl: m[3] ? pdfBulanDariTeks(m[3]) : null, th: m[4] ? +m[4] : null };
+    const b = x.match(/^([A-Za-z]+)(?:\s+(\d{4}))?$/);
+    if (b && pdfBulanDariTeks(b[1])) return { d1: null, d2: null, bl: pdfBulanDariTeks(b[1]), th: b[2] ? +b[2] : null };
+    return null;
+  };
+  const kanan = parsSisi(sisi[sisi.length - 1]);
+  if (!kanan) return null;
+  let kiri = sisi.length >= 2 ? parsSisi(sisi[0]) : null;
+  if (!kiri) kiri = { d1: kanan.d1, d2: null, bl: null, th: null };
+  if (kanan.th == null) return null;
+  const blKanan = kanan.bl;
+  const blKiri = kiri.bl || blKanan;
+  const thKiri = kiri.th || kanan.th;
+  const iso = (th, bl, d) => d == null ? `${th}-${String(bl).padStart(2, '0')}` : `${th}-${String(bl).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (sisi.length === 1) {
+    if (kanan.d1 == null) return { t0: iso(kanan.th, kanan.bl), t1: iso(kanan.th, kanan.bl), bulanSaja: true };
+    const t1d = kanan.d2 != null ? kanan.d2 : kanan.d1;
+    return { t0: iso(kanan.th, kanan.bl, kanan.d1), t1: iso(kanan.th, kanan.bl, t1d) };
+  }
+  if (kiri.d1 == null) return null;
+  return { t0: iso(thKiri, blKiri, kiri.d1), t1: iso(kanan.th, blKanan, kanan.d1 != null && kanan.d2 == null ? kanan.d1 : (kanan.d2 || kanan.d1)) };
+}
+
+function pdfAgendaRekap(lines) {
+  const agenda = [];
+  const rekap = [];
+  let sem = null;
+  let cur = null;
+  lines.forEach(l => {
+    const t = l.text;
+    if (/Agenda Kegiatan Semester Ganjil/i.test(t)) { sem = '1'; cur = null; return; }
+    if (/Agenda Kegiatan Semester Genap/i.test(t)) { sem = '2'; cur = null; return; }
+    if (/Rekapitulasi/i.test(t)) { sem = null; cur = null; return; }
+    const r = t.match(/^([A-Za-z]+ \d{4}) (\d+) (\d+) (\d+) (\d+)/);
+    if (r) { rekap.push({ bulan: r[1], hk: +r[2], hm: +r[3], hl: +r[4], he: +r[5] }); return; }
+    if (!sem) return;
+    const m = t.match(/^(\d{1,2}) (.+)$/);
+    if (m && l.x0 < 100) {
+      const body = m[2];
+      const mm = body.match(/^(.*?\d{4})\s+(?![–—\-])(?!\d+\s*$)(.+)$/);
+      if (!mm) return;
+      const rent = pdfTanggalRentang(mm[1]);
+      if (!rent) return;
+      cur = { sem, no: +m[1], rentang: mm[1], t0: rent.t0, t1: rent.t1, ket: mm[2].trim(), raw: t };
+      agenda.push(cur);
+    } else if (cur && l.x0 > 100 && /^[^\d]|^\d{4}/.test(t)) {
+      cur.ket += ' ' + t;
+    }
+  });
+  return { agenda, rekap };
+}
+
+function pdfTipeAgenda(ket) {
+  const k = ket.toLowerCase();
+  if (/libur|perencanaan|upacara hut ri/.test(k)) return 'libur';
+  if (/asesmen sumatif|pekan asesmen|asesmen akhir/.test(k)) return 'asesmen';
+  if (/jeda|mpls|orientasi|pengenalan|penetapan rapor|pembagian rapor|tanggal penetapan rapor|prakiraan pelaksanaan tka|pengumuman kelulusan/.test(k)) return 'tanpaKBM';
+  return 'kegiatan';
+}
+
+// ---- Jadwal grid ----
+function pdfGridJadwal(lines) {
+  const hasil = {};
+  const judul = lines.filter(l => /^(SENIN|SELASA|RABU|KAMIS|JUMAT|SABTU)\s*[—-]\s*Kelas\s+(VII|VIII|IX)\b/i.test(l.text));
+  judul.forEach((tj, idx) => {
+    const m = tj.text.match(/^(SENIN|SELASA|RABU|KAMIS|JUMAT|SABTU)\s*[—-]\s*Kelas\s+(VII|VIII|IX)\b/i);
+    const hari = m[1][0] + m[1].slice(1).toLowerCase();
+    const tingkat = m[2].toUpperCase();
+    const kelasKey = tingkat === 'VII' ? '7' : tingkat === 'VIII' ? '8' : '9';
+    const batasBawah = tj.y;
+    const batasAtas = (judul[idx + 1] && judul[idx + 1].p === tj.p) ? judul[idx + 1].y : Infinity;
+    const halaman = lines.filter(l => l.p === tj.p && l.y > batasBawah && l.y < batasAtas);
+    // header kelas
+    const hdr = halaman.find(l => l.items.some(i => /^\d\.[A-G]$/.test(i.s)));
+    if (!hdr) return;
+    const kolom = hdr.items.filter(i => /^\d\.[A-G]$/.test(i.s)).map(i => ({ label: i.s, x: i.x }));
+    const akhir = (halaman.find(l => /Sholat Dzuhur|Klangenan, 13|NB\s*:/.test(l.text) && l.y > hdr.y) || { y: Infinity }).y;
+    const baris = halaman.filter(l => l.y > hdr.y && l.y < akhir && l.x0 < 60 && /^(\d|—)$/.test(l.items[0].s));
+    baris.forEach((b, bi) => {
+      if (b.items[0].s === '—' || b.items[0].s === '0') return;
+      const bawah = baris[bi + 1] ? baris[bi + 1].y - 8 : akhir;
+      const atas = b.y - 8;
+      const sel = {};
+      kolom.forEach(k => { sel[k.label] = []; });
+      halaman.forEach(l => {
+        if (l.y < atas || l.y >= bawah) return;
+        l.items.forEach(it => {
+          if (it.x < 120) return;
+          let best = null, bd = Infinity;
+          kolom.forEach(k => { const dd = Math.abs(it.x - k.x); if (dd < bd) { bd = dd; best = k; } });
+          if (best && bd < 60) sel[best.label].push(it);
+        });
+      });
+      kolom.forEach(k => {
+        const teks = sel[k.label].sort((a, c) => a.y - c.y || a.x - c.x).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+        if (!teks) return;
+        const mm = teks.match(/^(.*?)\s*\((\d+(?:\.\d+)?)\)$/);
+        const mapel = mm ? mm[1].trim() : teks;
+        const kode = mm ? mm[2] : null;
+        const kel = kelasKey + '.' + k.label.split('.')[1];
+        const jam = Number(b.items[0].s);
+        hasil[kel] = hasil[kel] || {};
+        hasil[kel][hari] = hasil[kel][hari] || [];
+        hasil[kel][hari].push({ jam, mapel, kode, teks });
+      });
+    });
+  });
+  return hasil;
+}
+
+// Jam pelajaran Bahasa Inggris guru kode tertentu, per kelas & hari
+function pdfJadwalGuru(grid, kode) {
+  const kodeSet = [].concat(kode).map(x => String(x));
+  const hasil = {};
+  Object.keys(grid).forEach(kel => {
+    Object.keys(grid[kel]).forEach(hari => {
+      const sel = grid[kel][hari].filter(c => kodeSet.includes(String(c.kode)));
+      if (!sel.length) return;
+      hasil[kel] = hasil[kel] || {};
+      hasil[kel][hari] = { jp: sel.length, jam: sel.map(c => c.jam) };
+    });
+  });
+  return hasil;
+}
+
+
+
+        // =========================================================================
+        // BACA PDF KALENDER & JADWAL (PDF.js) + KONFIRMASI SEBELUM DITERAPKAN
+        // Jadwal grid adalah sumber utama; kode guru pengampu dipilih guru (default 10)
+        // =========================================================================
+        function pdfMuatPustaka() {
+            if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+            return new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+                s.onload = () => {
+                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                    resolve(window.pdfjsLib);
+                };
+                s.onerror = () => reject(new Error('Pembaca PDF gagal dimuat (periksa koneksi internet).'));
+                document.head.appendChild(s);
+            });
+        }
+
+        async function pdfBacaItems(file) {
+            const lib = await pdfMuatPustaka();
+            const data = new Uint8Array(await file.arrayBuffer());
+            const doc = await lib.getDocument({ data }).promise;
+            const items = [];
+            for (let p = 1; p <= doc.numPages; p++) {
+                const page = await doc.getPage(p);
+                const vp = page.getViewport({ scale: 1 });
+                const tc = await page.getTextContent();
+                tc.items.forEach(i => { if (i.str && i.str.trim()) items.push({ p, s: i.str, x: Math.round(i.transform[4]), y: Math.round(vp.height - i.transform[5]) }); });
+            }
+            return items;
+        }
+
+        // Upload PDF -> baca -> tampilkan konfirmasi (belum disimpan)
+        async function alokasiUploadPdf(ev) {
+            const file = ev.target.files && ev.target.files[0];
+            ev.target.value = '';
+            if (!file) return;
+            if (!/pdf$/i.test(file.name) && file.type !== 'application/pdf') { showToast('Pilih berkas PDF.'); return; }
+            showToast('Membaca PDF...');
+            try {
+                const items = await pdfBacaItems(file);
+                const lines = pdfKelompokBaris(items);
+                const { agenda, rekap } = pdfAgendaRekap(lines);
+                const grid = pdfGridJadwal(lines);
+                if (!agenda.length && !Object.keys(grid).length) { showToast('PDF tidak mengandung kalender atau jadwal yang bisa dibaca.'); return; }
+                const sp = getActiveSpace();
+                if (window.efnPdfUrl) URL.revokeObjectURL(window.efnPdfUrl);
+                window.efnPdfUrl = URL.createObjectURL(file);
+                state.alokasiKonfirmasi = {
+                    nama: file.name, dibacaPada: new Date().toISOString(),
+                    sem: sp.activeSemester === '2' ? '2' : '1', kode: '10', mode: 'saya',
+                    agenda, rekap, grid, tambahan: '', guru: pdfGuruDaftar(items)
+                };
+                renderWorkspace('alokasi-waktu');
+                showToast(`PDF dibaca: ${agenda.length} agenda, ${Object.keys(grid).length} kelas. Periksa lalu terapkan.`);
+            } catch (e) {
+                showToast('Gagal membaca PDF: ' + e.message);
+            }
+        }
+
+        function pdfTanggalDalamRentang(t0, t1) {
+            const hasil = [];
+            for (let t = new Date(t0 + 'T00:00:00'); t <= new Date(t1 + 'T00:00:00'); t.setDate(t.getDate() + 1)) hasil.push(alokasiYmd(t));
+            return hasil;
+        }
+
+        function konfirmasiSetJenis(i, nilai) {
+            const k = state.alokasiKonfirmasi;
+            if (k && k.agenda[i]) k.agenda[i].jenis = nilai;
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function konfirmasiSetKode(nilai) {
+            if (state.alokasiKonfirmasi) state.alokasiKonfirmasi.kode = String(nilai || '').trim();
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function konfirmasiSetSem(nilai) {
+            if (state.alokasiKonfirmasi) state.alokasiKonfirmasi.sem = nilai;
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function konfirmasiSetMode(nilai) {
+            if (state.alokasiKonfirmasi) state.alokasiKonfirmasi.mode = nilai;
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function konfirmasiKodeAktif(k) {
+            return k.mode === 'semua' ? ['10', '11', '12', '17', '19'] : [String(k.kode)];
+        }
+
+        function konfirmasiSetTambahan(nilai) {
+            if (state.alokasiKonfirmasi) state.alokasiKonfirmasi.tambahan = nilai;
+            renderWorkspace('alokasi-waktu');
+        }
+
+        function konfirmasiBatal() {
+            state.alokasiKonfirmasi = null;
+            renderWorkspace('alokasi-waktu');
+        }
+
+        // Rekap libur per bulan dari agenda (jenis libur) + tanggal tambahan, dibandingkan rekap resmi
+        function konfirmasiRekapCek(k) {
+            const liburSet = new Set();
+            k.agenda.filter(a => a.jenis === 'libur' && a.sem === k.sem).forEach(a => pdfTanggalDalamRentang(a.t0, a.t1).forEach(t => liburSet.add(t)));
+            k.tambahan.split(/[,\s]+/).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).forEach(t => liburSet.add(t));
+            const perBulan = {};
+            liburSet.forEach(t => {
+                const d = new Date(t + 'T00:00:00');
+                if (d.getDay() === 0) return;
+                const key = t.slice(0, 7);
+                perBulan[key] = (perBulan[key] || 0) + 1;
+            });
+            return { liburSet, perBulan };
+        }
+
+        function konfirmasiTerapkanSem(sp, k, sem, sumberGrid) {
+            const d = alokasiDataSem(sp, sem);
+            const kaSem = k.agenda.filter(a => a.sem === sem);
+            const liburSet = new Set();
+            kaSem.filter(a => a.jenis === 'libur').forEach(a => pdfTanggalDalamRentang(a.t0, a.t1).forEach(t => liburSet.add(t)));
+            k.tambahan.split(/[,\s]+/).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).forEach(t => liburSet.add(t));
+            d.libur = Array.from(liburSet).sort().map(t => {
+                const row = kaSem.find(a => a.jenis === 'libur' && t >= a.t0 && t <= a.t1);
+                return { tgl: t, ket: row ? row.ket : 'Libur tambahan (dari konfirmasi)' };
+            });
+            d.agendaPdf = kaSem.filter(a => a.jenis === 'tanpaKBM').map(a => [a.t0, a.t1, a.ket]);
+            d.agendaJenis = kaSem.map(a => ({ tgl0: a.t0, tgl1: a.t1, ket: a.ket, jenis: a.jenis }));
+            const cari = (re) => kaSem.find(a => re.test(a.ket));
+            const mulai = cari(/Hari pertama masuk sekolah/i);
+            const akhir = sem === '1' ? cari(/Pembagian rapor semester 1/i) : cari(/Prakiraan pembagian rapor semester 2/i);
+            if (mulai) d.mulai = mulai.t0;
+            if (akhir) d.selesai = akhir.t1;
+            const aktifKode = konfirmasiKodeAktif(k);
+            const semuaBI = ['10', '11', '12', '17', '19'];
+            const peringatan = [];
+            Object.values(sp.rombels || {}).forEach(rb => {
+                const rk = alokasiRbKey(rb.label);
+                const hari = {};
+                ALOK_HARI.forEach(h => {
+                    const sel = (sumberGrid[rb.label] && sumberGrid[rb.label][h]) || [];
+                    const saya = sel.filter(c => aktifKode.includes(String(c.kode)));
+                    const lain = sel.filter(c => !aktifKode.includes(String(c.kode)) && semuaBI.includes(String(c.kode)));
+                    const lainKelompok = {};
+                    lain.forEach(c => { (lainKelompok[c.kode] = lainKelompok[c.kode] || []).push(c.jam); });
+                    const lainList = Object.keys(lainKelompok).map(kd => ({ kode: kd, jam: lainKelompok[kd] }));
+                    if (!saya.length) { hari[h] = { aktif: false, jp: 2, lain: lainList }; return; }
+                    // Satu pertemuan per hari maksimal 2 JP; kelebihan jam ditandai untuk diperiksa
+                    if (saya.length > 2) peringatan.push(`${rb.label} ${h} (${saya.length} JP)`);
+                    hari[h] = { aktif: true, jp: Math.min(2, saya.length), jam: saya.map(c => c.jam), lain: lainList };
+                });
+                d.rombel = d.rombel || {};
+                d.rombel[rk] = { hari, dariPdf: true };
+            });
+            d.presetAwal = true;
+            d.bacaPdf = { nama: k.nama, dibacaPada: k.dibacaPada, kode: k.kode, mode: k.mode || 'saya', peringatan };
+            return sem;
+        }
+
+        // Nama guru dari tabel "Daftar Kode Guru" (kolom kode, nama, mata pelajaran)
+        function pdfGuruDaftar(items) {
+            const hal = items.find(z => /^Kode$/.test(z.s) && z.x < 60);
+            if (!hal) return {};
+            const baris = [];
+            items.filter(i => i.p === hal.p).sort((a, b) => a.y - b.y || a.x - b.x).forEach(it => {
+                const b = baris.find(z => Math.abs(z.y - it.y) <= 2);
+                if (b) b.items.push(it); else baris.push({ y: it.y, items: [it] });
+            });
+            const hasil = {};
+            baris.forEach(b => {
+                const kodeIt = b.items.find(i => i.x < 70 && /^\d{1,2}$/.test(i.s));
+                if (!kodeIt) return;
+                const nama = b.items.filter(i => i.x >= 75 && i.x < 260).map(i => i.s).join(' ').trim();
+                const mapel = b.items.filter(i => i.x >= 260 && i.x < 515).map(i => i.s).join(' ').trim();
+                if (nama) hasil[kodeIt.s] = { nama, mapel };
+            });
+            return hasil;
+        }
+
+        // Teks jam dari daftar jam, mis. [5,6] -> "jam 5–6", [1,3] -> "jam 1, 3"
+        function pdfJamTeks(list) {
+            const j = Array.from(new Set((list || []).map(Number))).sort((a, b) => a - b);
+            if (!j.length) return '';
+            const kontinu = j.every((x, i) => i === 0 || x === j[i - 1] + 1);
+            return kontinu ? (j.length === 1 ? `jam ${j[0]}` : `jam ${j[0]}–${j[j.length - 1]}`) : `jam ${j.join(', ')}`;
+        }
+
+        function jurnalNamaGuru(sp, kode) {
+            const g = sp.guruDir && sp.guruDir[String(kode)];
+            return g ? `${g.nama} (${kode})` : `kode ${kode}`;
+        }
+
+        // Keterangan hari efektif: sebut guru Bahasa Inggris yang mengajar di kelas itu, bila ada
+        function alokasiKetEfektif(sp, d, h) {
+            if (!d.bacaPdf) return 'Hari efektif sekolah (jadwal belum diunggah)';
+            const lain = (h && h.lain) || [];
+            if (lain.length) return 'Hari efektif • Bahasa Inggris kelas ini diajar guru lain: ' + lain.map(x => `${jurnalNamaGuru(sp, x.kode)} ${pdfJamTeks(x.jam)}`).join('; ');
+            return 'Hari efektif • tidak ada jadwal Bahasa Inggris di kelas ini';
+        }
+
+        function konfirmasiTerapkan() {
+            const sp = getActiveSpace();
+            const k = state.alokasiKonfirmasi;
+            if (!k) return;
+            const sems = k.sem === 'ALL' ? ['1', '2'] : [k.sem];
+            sp.guruDir = Object.assign({}, sp.guruDir || {}, k.guru || {});
+            sems.forEach(sm => konfirmasiTerapkanSem(sp, k, sm, k.grid));
+            sp.keterangan = {};
+            persist();
+            state.alokasiKonfirmasi = null;
+            renderWorkspace('alokasi-waktu');
+            showToast(`Kalender & jadwal diterapkan ke ${k.sem === 'ALL' ? 'semester 1 dan 2' : 'semester ' + k.sem}.`);
+        }
+
+        function renderKonfirmasiPdf(sp) {
+            const k = state.alokasiKonfirmasi;
+            if (!k) return '';
+            const cek = konfirmasiRekapCek(k);
+            const semList = k.agenda.filter(a => a.sem === k.sem);
+            const opsiJenis = (v, cur) => ['libur', 'tanpaKBM', 'asesmen', 'kegiatan'].map(j => `<option value="${j}" ${cur === j ? 'selected' : ''}>${({ libur: 'Libur', tanpaKBM: 'Tanpa KBM', asesmen: 'Asesmen (pertemuan)', kegiatan: 'Kegiatan (efektif)' })[j]}</option>`).join('');
+            const barisAgenda = k.agenda.map((a, i) => a.sem !== k.sem ? '' : `<tr>
+                <td class="text-center">${a.no}</td>
+                <td class="text-xs font-bold whitespace-nowrap">${escEd(a.rentang)}</td>
+                <td class="text-xs">${escEd(a.ket)}</td>
+                <td><select onchange="konfirmasiSetJenis(${i}, this.value)" class="border border-slate-300 rounded-lg px-1 py-0.5 text-xs bg-white">${opsiJenis('', a.jenis)}</select></td></tr>`).join('');
+            const rekapBaris = (k.rekap || []).map(r => {
+                const bulanKey = (() => { const m = r.bulan.match(/^(\w+) (\d{4})$/); if (!m) return ''; const bl = pdfBulanDariTeks(m[1]); return bl ? `${m[2]}-${String(bl).padStart(2, '0')}` : ''; })();
+                const terbaca = cek.perBulan[bulanKey] || 0;
+                const selisih = terbaca - r.hl;
+                return `<tr><td class="text-xs font-bold">${escEd(r.bulan)}</td><td class="text-center">${r.hl}</td><td class="text-center">${terbaca}</td>
+                    <td class="text-center ${selisih === 0 ? 'text-emerald-700' : 'text-rose-700 font-bold'}">${selisih === 0 ? 'Sama' : (selisih > 0 ? '+' : '') + selisih}</td></tr>`;
+            }).join('');
+            const kelasGrid = Object.keys(k.grid).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+            const hariLabel = ALOK_HARI;
+            const barisJadwal = kelasGrid.map(kel => {
+                const semuaBI = ['10', '11', '12', '17', '19'];
+                const aktif = konfirmasiKodeAktif(k);
+                const cell = h => {
+                    const cells = (k.grid[kel] && k.grid[kel][h]) || [];
+                    const mine = cells.filter(c => aktif.includes(String(c.kode)));
+                    const bi = cells.filter(c => semuaBI.includes(String(c.kode)));
+                    if (mine.length) return `<span class="font-extrabold text-emerald-800">jam ${mine.map(c => c.jam).join(',')}</span>`;
+                    if (bi.length) return `<span class="text-slate-400">guru lain: jam ${bi.map(c => c.jam).join(',')}</span>`;
+                    return '<span class="text-slate-300">-</span>';
+                };
+                const rb = Object.values(sp.rombels || {}).find(r => r.label === kel);
+                return `<tr class="${rb ? 'bg-indigo-50/60' : ''}"><td class="font-bold text-xs">${escEd(kel)}${rb ? ' ✓' : ''}</td>${hariLabel.map(h => `<td class="text-center text-xs">${cell(h)}</td>`).join('')}</tr>`;
+            }).join('');
+            const sudahAda = state.alokasiKonfirmasi.sem;
+            return `
+                <div class="bg-white border-2 border-indigo-300 rounded-2xl p-4 space-y-4" id="konfirmasi-pdf">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-extrabold text-indigo-900 uppercase">Konfirmasi hasil baca PDF</p>
+                            <p class="text-[11px] text-slate-600">${escEd(k.nama)} • periksa setiap bagian sebelum diterapkan. Sumber utama jadwal adalah grid (tabel per hari).</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2 items-center text-xs">
+                            <label class="font-bold">Terapkan ke</label>
+                            <select onchange="konfirmasiSetSem(this.value)" class="border border-slate-300 rounded-lg px-2 py-1 bg-white">
+                                <option value="1" ${k.sem === '1' ? 'selected' : ''}>Semester 1</option>
+                                <option value="2" ${k.sem === '2' ? 'selected' : ''}>Semester 2</option>
+                                <option value="ALL" ${k.sem === 'ALL' ? 'selected' : ''}>Keduanya (kalender sama)</option>
+                            </select>
+                            <label class="font-bold">Sumber jadwal</label>
+                            <select onchange="konfirmasiSetMode(this.value)" class="border border-slate-300 rounded-lg px-2 py-1 bg-white">
+                                <option value="saya" ${k.mode !== 'semua' ? 'selected' : ''}>Kode saya saja</option>
+                                <option value="semua" ${k.mode === 'semua' ? 'selected' : ''}>Semua guru Bahasa Inggris (dibagi)</option>
+                            </select>
+                            <label class="font-bold">Kode guru Anda</label>
+                            <input type="text" value="${escEd(k.kode)}" onchange="konfirmasiSetKode(this.value)" class="w-16 border border-slate-300 rounded-lg px-2 py-1 bg-white text-center font-bold">
+                            <button type="button" onclick="konfirmasiBatal()" class="bg-white border border-slate-300 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">Batal</button>
+                            <button type="button" onclick="konfirmasiTerapkan()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">✅ Terapkan ${k.sem === 'ALL' ? 'ke Semester 1 & 2' : 'ke Semester ' + k.sem}</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-5 gap-4">
+                        <div class="xl:col-span-2">
+                            ${window.efnPdfUrl ? `<iframe src="${window.efnPdfUrl}" title="PDF" class="w-full h-[560px] rounded-lg border border-slate-200"></iframe>` : '<p class="text-xs text-slate-500">Pratinjau tidak tersedia setelah halaman dimuat ulang.</p>'}
+                        </div>
+                        <div class="xl:col-span-3 space-y-4">
+                            <div>
+                                <p class="text-xs font-extrabold text-navy mb-1">1. Agenda kalender (semester ${k.sem}) — ubah jenis bila perlu</p>
+                                <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
+                                <table class="doc-table text-xs"><thead><tr><th>No</th><th>Tanggal</th><th>Keterangan</th><th>Jenis</th></tr></thead><tbody>${barisAgenda || '<tr><td colspan="4">Tidak ada agenda.</td></tr>'}</tbody></table></div>
+                            </div>
+                            <div>
+                                <p class="text-xs font-extrabold text-navy mb-1">2. Cek libur per bulan terhadap rekap resmi (HL)</p>
+                                <table class="doc-table text-xs"><thead><tr><th>Bulan</th><th>HL resmi</th><th>HL terbaca</th><th>Selisih</th></tr></thead><tbody>${rekapBaris}</tbody></table>
+                                <label class="block text-[11px] font-bold mt-2">Tanggal libur tambahan (YYYY-MM-DD, pisah koma), mis. tanggal yang belum terbaca di agenda:</label>
+                                <input type="text" value="${escEd(k.tambahan)}" onchange="konfirmasiSetTambahan(this.value)" placeholder="2026-07-01, 2026-07-02" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white">
+                            </div>
+                            <div>
+                                <p class="text-xs font-extrabold text-navy mb-1">3. Jadwal per kelas (grid) — jam Bahasa Inggris guru kode ${escEd(k.kode)} (hijau); guru lain abu-abu</p>
+                                <div class="max-h-72 overflow-y-auto border border-slate-200 rounded-lg">
+                                <table class="doc-table text-xs"><thead><tr><th>Kelas</th>${hariLabel.map(h => `<th class="text-center">${h}</th>`).join('')}</tr></thead><tbody>${barisJadwal}</tbody></table></div>
+                                <p class="text-[10px] text-slate-500 mt-1">Kelas bertanda ✓ adalah rombel Anda dan akan diisi jadwalnya. Rincian dokumen dapat berbeda dari grid; grid yang dipakai.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function renderStatusPdf(sp, sem, d) {
+            if (!d.bacaPdf) return '<p class="text-[11px] text-slate-500">Belum ada PDF kalender & jadwal yang diterapkan untuk semester ini.</p>';
+            const pw = (d.bacaPdf.peringatan || []).length ? `<p class="text-[11px] text-amber-800 font-bold">⚠ Jam lebih dari 2 JP per hari, periksa: ${escEd(d.bacaPdf.peringatan.join('; '))}</p>` : '';
+            return `<p class="text-[11px] text-emerald-800 font-bold">✓ Diterapkan dari ${escEd(d.bacaPdf.nama)} • sumber ${d.bacaPdf.mode === 'semua' ? 'semua guru Bahasa Inggris' : 'kode ' + escEd(d.bacaPdf.kode)} • ${new Date(d.bacaPdf.dibacaPada).toLocaleString('id-ID')}</p>${pw}`;
+        }
+
+        function alokasiAgendaNama(ymd, d) {
+            const daftar = (d && d.agendaPdf) || KAL_AGENDA_2627;
+            const x = daftar.find(a => ymd >= a[0] && ymd <= a[1]);
             return x ? x[2] : null;
         }
 
@@ -4458,7 +4928,7 @@
             ALOK_HARI.forEach(h => {
                 const src = hasSavedRb ? savedRb[h] : (d.hari && d.hari[h]);
                 if (src && typeof src.aktif === 'boolean' && (hasSavedRb || Object.values(d.hari || {}).some(v => v && v.aktif))) {
-                    hari[h] = { aktif: !!src.aktif, jp: Number(src.jp) || 2 };
+                    hari[h] = Object.assign({}, src, { aktif: !!src.aktif, jp: Number(src.jp) || 2 });
                 } else {
                     hari[h] = { aktif: !!JADWAL_DEFAULT_HARI[h], jp: JADWAL_DEFAULT_HARI[h] || 2 };
                 }
@@ -4569,7 +5039,7 @@
                     harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'libur', ket: liburKet[ymd] || 'Libur (kalender pendidikan)', pert: null, jp: 0 });
                     continue;
                 }
-                const ag = alokasiAgendaNama(ymd);
+                const ag = alokasiAgendaNama(ymd, d);
                 if (ag) {
                     harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'agenda', ket: ag, pert: null, jp: 0 });
                     continue;
@@ -4577,11 +5047,11 @@
                 const h = hariRb[namaHari];
                 if (h && h.aktif) {
                     const jpSesi = Number(h.jp) || 0;
-                    const sx = { no: sesi.length + 1, tgl: ymd, hari: namaHari, jp: jpSesi, minggu, jenis: 'cadangan', label: 'Penguatan / cadangan', kode: '', bab: '', pert: null };
+                    const sx = { no: sesi.length + 1, tgl: ymd, hari: namaHari, jp: jpSesi, minggu, jenis: 'cadangan', label: 'Penguatan / cadangan', kode: '', bab: '', pert: null, jam: (h.jam || []).slice() };
                     sesi.push(sx);
                     harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'pelajaran', ket: '', pert: sx.no, jp: jpSesi, sesi: sx });
                 } else {
-                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'efektif', ket: 'Hari efektif sekolah (tanpa jadwal Bahasa Inggris)', pert: null, jp: 0 });
+                    harian.push({ tgl: ymd, hari: namaHari, minggu, status: 'efektif', ket: alokasiKetEfektif(sp, d, h), pert: null, jp: 0 });
                 }
             }
 
@@ -4686,7 +5156,7 @@
             harian.forEach(h => {
                 if (h.status === 'pelajaran' && h.sesi) {
                     const x = h.sesi;
-                    h.ket = `Pertemuan ke-${x.no} • ${x.label}${x.kode ? ' • ' + x.kode : ''} • ${x.jp} JP`;
+                    h.ket = `Pertemuan ke-${x.no} • ${x.label}${x.kode ? ' • ' + x.kode : ''} • ${pdfJamTeks(x.jam) || '-'} • ${x.jp} JP${d.bacaPdf ? ' • ' + jurnalNamaGuru(sp, d.bacaPdf.kode) : ''}`;
                     h.jenis = x.jenis;
                     delete h.sesi;
                 }
@@ -4827,6 +5297,28 @@
             showToast(`Jadwal ${srcRb.label} diterapkan ke semua kelas yang diampu.`);
         }
 
+        // Pratinjau berkas unggahan di samping isian (gambar atau PDF)
+        function alokasiPratinjau(f) {
+            if (!f) return '<div class="h-40 flex items-center justify-center rounded-lg border border-dashed border-slate-300 text-xs text-slate-500">Belum ada berkas. Unggah gambar atau PDF.</div>';
+            if ((f.type || '').startsWith('image/')) return `<img src="${f.dataUrl}" alt="${escEd(f.name)}" class="w-full rounded-lg border border-slate-200">`;
+            return `<iframe src="${f.dataUrl}" title="${escEd(f.name)}" class="w-full h-[420px] rounded-lg border border-slate-200"></iframe>`;
+        }
+
+        // Ubah tanggal atau keterangan satu libur (berlaku untuk semester yang sedang dilihat, atau keduanya bila Full 1 Tahun)
+        function alokasiUbahLibur(tgl, field, value) {
+            const sp = getActiveSpace();
+            const sems = sp.activeSemester === 'ALL' ? ['1', '2'] : [sp.activeSemester === '2' ? '2' : '1'];
+            sems.forEach(sem => {
+                const d = alokasiDataSem(sp, sem);
+                const x = (d.libur || []).find(z => z.tgl === tgl);
+                if (!x) return;
+                if (field === 'tgl') { if (!value) return; x.tgl = value; } else { x.ket = value; }
+                d.libur.sort((a, b) => a.tgl.localeCompare(b.tgl));
+            });
+            persist();
+            renderWorkspace('alokasi-waktu');
+        }
+
         function alokasiTambahLibur() {
             const sp = getActiveSpace();
             const { sem, d } = alokasiData(sp);
@@ -4913,7 +5405,7 @@
                 if (liburSet.has(ymd)) { tot.libur++; bulan[bl].libur++; continue; }
                 tot.efektif++; bulan[bl].efektif++;
                 const h = hariRb[hariNama];
-                if (h && h.aktif && !alokasiAgendaNama(ymd)) {
+                if (h && h.aktif && !alokasiAgendaNama(ymd, d)) {
                     tot.pelajaran++; bulan[bl].pelajaran++;
                     tot.jp += Number(h.jp) || 0; bulan[bl].jp += Number(h.jp) || 0;
                 }
@@ -4922,8 +5414,11 @@
         }
 
         // Rekap kalender satu tahun pelajaran (Juli 2026 - Juni 2027), dibandingkan dengan rekap resmi
-        function rekapKalenderTahun() {
+        function rekapKalenderTahun(sp) {
             const libur = new Set(KAL_LIBUR_2627.map(x => x[0]));
+            if (sp && sp.alokasi) {
+                ['1', '2'].forEach(sm => { const dd = sp.alokasi[sm]; if (dd && dd.libur && dd.libur.length) dd.libur.forEach(x => libur.add(x.tgl)); });
+            }
             const hasil = [];
             const bulanList = [[2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3], [2027, 4], [2027, 5]];
             bulanList.forEach(([y, m], i) => {
@@ -5066,7 +5561,7 @@
                 : (d.libur || []);
 
             // Kalender & rekap tahunan
-            const rekap = rekapKalenderTahun();
+            const rekap = rekapKalenderTahun(sp);
             const rekapBaris = rekap.map(r => `<tr>
                 <td class="font-bold">${r.bulan}</td>
                 <td class="text-center">${r.hk}</td><td class="text-center">${r.hm}</td><td class="text-center">${r.hl}</td><td class="text-center font-bold">${r.he}</td>
@@ -5144,9 +5639,63 @@
                         </div>
                         <button type="button" onclick="window.print()" class="no-print bg-gold hover:bg-amber-400 text-navy font-extrabold text-xs px-3 py-1.5 rounded-lg cursor-pointer">🖨 Cetak Keterangan</button>
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        ${berkas('kalender', '📅 Kalender Pendidikan (arsip sekolah)')}
-                        ${berkas('jadwal', '🗓️ Jadwal Pelajaran (arsip sekolah)')}
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p class="text-xs font-extrabold text-navy">📄 Baca PDF Kalender Pendidikan & Jadwal Pelajaran</p>
+                                <p class="text-[11px] text-slate-600">Unggah satu PDF berisi kalender dan jadwal. Aplikasi membaca teksnya, lalu Anda memeriksa dan menerapkannya. Jadwal semester 2 diunggah terpisah bila berbeda.</p>
+                            </div>
+                            <label class="no-print inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer">📄 Unggah &amp; Baca PDF
+                                <input type="file" accept="application/pdf" class="hidden" onchange="alokasiUploadPdf(event)">
+                            </label>
+                        </div>
+                        ${renderStatusPdf(sp, sem, d)}
+                        ${renderKonfirmasiPdf(sp)}
+                    </div>
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs font-extrabold text-navy">📅 Kalender Pendidikan</p>
+                                <label class="no-print inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬆ Unggah JPG / PNG / PDF
+                                    <input type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="alokasiUpload(event,'kalender')">
+                                </label>
+                            </div>
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                                <div class="space-y-2">
+                                    ${alokasiPratinjau(d.kalender)}
+                                    ${d.kalender ? `<div class="no-print flex gap-3 text-[11px]"><a href="${d.kalender.dataUrl}" target="_blank" download="${escEd(d.kalender.name)}" class="text-royal font-extrabold hover:underline">Lihat / Unduh</a><button type="button" onclick="alokasiHapusBerkas('kalender')" class="text-red-600 font-bold hover:underline">Hapus berkas</button></div>` : ''}
+                                </div>
+                                <div class="space-y-2">
+                                    <p class="text-[11px] text-slate-600">Isi tanggal libur dan keterangannya sesuai gambar di samping. Perhitungan hari efektif memakai daftar ini.</p>
+                                    <div class="print-expand max-h-72 overflow-y-auto">
+                                        <table class="doc-table text-xs"><thead><tr><th class="w-36">Tanggal</th><th>Keterangan libur</th><th class="no-print w-16">Hapus</th></tr></thead>
+                                        <tbody>${liburTampil.map(x => `<tr>
+                                            <td><input type="date" value="${x.tgl}" onchange="alokasiUbahLibur('${x.tgl}','tgl',this.value)" class="w-full border-0 bg-transparent text-xs font-bold p-0"></td>
+                                            <td><input type="text" value="${escEd(x.ket)}" onchange="alokasiUbahLibur('${x.tgl}','ket',this.value)" class="w-full border-0 bg-transparent text-xs p-0"></td>
+                                            <td class="no-print text-center"><button type="button" onclick="alokasiHapusLibur('${x.tgl}')" class="text-red-600 text-[11px] font-bold hover:underline">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3">Belum ada libur.</td></tr>'}</tbody></table>
+                                    </div>
+                                    <div class="no-print grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                                        <input type="date" id="al-libur-dari" title="Dari tanggal" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                                        <input type="date" id="al-libur-sampai" title="Sampai tanggal (kosongkan jika satu hari)" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                                        <input type="text" id="al-libur-ket" placeholder="Keterangan libur" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+                                    </div>
+                                    <button type="button" onclick="alokasiTambahLibur()" class="no-print bg-navy text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">+ Tambah libur</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs font-extrabold text-navy">🗓️ Jadwal Pelajaran (sekolah)</p>
+                                <label class="no-print inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬆ Unggah JPG / PNG / PDF
+                                    <input type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="alokasiUpload(event,'jadwal')">
+                                </label>
+                            </div>
+                            ${alokasiPratinjau(d.jadwal)}
+                            <div class="no-print flex flex-wrap gap-3 text-[11px]">
+                                ${d.jadwal ? `<a href="${d.jadwal.dataUrl}" target="_blank" download="${escEd(d.jadwal.name)}" class="text-royal font-extrabold hover:underline">Lihat / Unduh</a><button type="button" onclick="alokasiHapusBerkas('jadwal')" class="text-red-600 font-bold hover:underline">Hapus berkas</button>` : ''}
+                            </div>
+                            <p class="text-[11px] text-slate-600">Cocokkan dengan gambar di samping, lalu isi hari dan jam di tabel "1. Jadwal Kelas yang Diampu" di bawah. Setiap kelas hanya mengubah jadwalnya sendiri.</p>
+                        </div>
                     </div>
                     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
                         <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -5167,20 +5716,6 @@
                                 </thead>
                                 <tbody>${daftarKelas || '<tr><td colspan="5" class="text-center">Belum ada kelas yang diampu.</td></tr>'}</tbody>
                             </table></div>
-                        </div>
-                        <div class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                            <p class="text-xs font-extrabold text-navy">2. Kalender pendidikan (otomatis)</p>
-                            <p class="text-[11px] text-slate-500">${isFull ? 'Full 1 Tahun: Jul 2026 – Jun 2027' : `Semester ${sem}: ${fmtTglPendek(d.mulai)} – ${fmtTglPendek(d.selesai)}`}. Libur terbaca dari kalender TP 2026/2027 (${liburTampil.length} hari).</p>
-                            <div class="print-expand max-h-56 overflow-y-auto">
-                                <table class="doc-table text-xs"><thead><tr><th>Tanggal</th><th>Keterangan</th><th class="no-print w-16">Hapus</th></tr></thead>
-                                <tbody>${liburTampil.map(x => `<tr><td class="font-bold">${x.tgl}</td><td>${escEd(x.ket)}</td><td class="no-print text-center"><button type="button" onclick="alokasiHapusLibur('${x.tgl}')" class="text-red-600 text-[11px] font-bold hover:underline">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3">Belum ada libur.</td></tr>'}</tbody></table>
-                            </div>
-                            <div class="no-print grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                                <input type="date" id="al-libur-dari" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
-                                <input type="date" id="al-libur-sampai" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
-                                <input type="text" id="al-libur-ket" placeholder="Keterangan libur tambahan" class="border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
-                            </div>
-                            <button type="button" onclick="alokasiTambahLibur()" class="no-print bg-navy text-white text-xs font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">+ Tambah libur</button>
                         </div>
                     </div>
                     <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -6503,6 +7038,62 @@
         }
 
         // Kelas yang diampu -> jenjang belajar ('7','8','9')
+        // Satu baris per tanggal pertemuan (semua kelas & semester), dengan kelas dan jam masing-masing
+        function jurnalTanggalGabungan(sp) {
+            const peta = {};
+            ['1', '2'].forEach(sem => {
+                const d = alokasiDataSem(sp, sem);
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    const k = generateKeterangan(sp, sem, d, rb);
+                    (k ? k.sesi : []).forEach(x => {
+                        if (!peta[x.tgl]) peta[x.tgl] = { tgl: x.tgl, hari: x.hari, kelas: [] };
+                        peta[x.tgl].kelas.push(`${rb.label} ${pdfJamTeks(x.jam) || ''}`.trim());
+                    });
+                });
+            });
+            return Object.values(peta).sort((a, b) => a.tgl.localeCompare(b.tgl)).map(x => ({
+                tgl: x.tgl,
+                label: `${x.hari.slice(0, 3)} ${fmtTglPendek(x.tgl)} ${x.tgl.slice(0, 4)} • ${x.kelas.join(', ')}`
+            }));
+        }
+
+        // Sesi pertemuan semua kelas pada satu tanggal
+        function jurnalSesiPadaTanggal(sp, tgl) {
+            const hasil = [];
+            ['1', '2'].forEach(sem => {
+                const d = alokasiDataSem(sp, sem);
+                Object.values(sp.rombels || {}).forEach(rb => {
+                    const k = generateKeterangan(sp, sem, d, rb);
+                    (k ? k.sesi : []).filter(x => x.tgl === tgl).forEach(x => {
+                        const grade = rb.grade || sp.activeGrade;
+                        const idx = getGradeTps(sp, grade).findIndex(t => t.code === x.kode);
+                        hasil.push({ kelas: rb.label, jam: (x.jam && x.jam[0]) || '', key: JURNAL_ANGKA[String(grade).toUpperCase()] || '', ci: idx >= 0 ? idx : 0, mi: x.pert ? Math.max(0, x.pert - 1) : 0, materi: x.jenis === 'materi' });
+                    });
+                });
+            });
+            return hasil;
+        }
+
+        // Pilih tanggal: centang kelas yang punya pertemuan, isi jam & bab/pertemuan dari jadwal
+        function jnIsiDariTanggal(tgl) {
+            if (!tgl) return;
+            const sp = getActiveSpace();
+            const sesi = jurnalSesiPadaTanggal(sp, tgl);
+            document.querySelectorAll('.jn-kelas').forEach(c => {
+                const x = sesi.find(z => z.kelas === c.value);
+                c.checked = !!x;
+                if (!x) return;
+                const j = document.querySelector(`.jn-jam[data-kelas="${CSS.escape(c.value)}"]`);
+                if (j && x.jam) j.value = String(x.jam);
+                const bab = document.querySelector(`.jn-bab[data-kelas="${CSS.escape(c.value)}"]`);
+                if (bab && x.key) { bab.value = `${x.key}|${x.ci}`; jnPertBaris(bab); }
+                const pert = document.querySelector(`.jn-pert[data-kelas="${CSS.escape(c.value)}"]`);
+                if (pert && x.materi) pert.value = String(x.mi);
+            });
+            const sejumlah = sesi.length;
+            showToast(sejumlah ? `${sejumlah} kelas punya pertemuan pada tanggal ini; jam & bab diisi dari jadwal.` : 'Tidak ada pertemuan pada tanggal ini.');
+        }
+
         // Tanggal pertemuan dari keterangan alokasi waktu (semester & kelas aktif)
         function jurnalKeteranganSesi(sp) {
             const k = keteranganAktif(sp);
@@ -6594,10 +7185,10 @@
                     ${!jurnalKurikulum() ? '<p class="text-xs text-amber-700 font-bold">⏳ Memuat bab & pertemuan dari pembelajaran interaktif...</p>' : ''}
                     ${(() => { const saran = jurnalSaranTanggal(sp); return saran.length ? `<div class="flex flex-wrap items-center gap-1.5 text-[11px]"><span class="font-bold text-navy">Saran tanggal dari jadwal:</span>${saran.map(x => `<button type="button" onclick="document.getElementById('jn-tgl-all').value='${x.tgl}'" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold cursor-pointer">${x.label}</button>`).join('')}</div>` : '<p class="text-[11px] text-slate-500">Belum ada keterangan jadwal. Isi di menu Alokasi Waktu.</p>'; })()}
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                        <div class="flex items-center gap-2 text-xs"><span class="font-bold">Tanggal</span><input type="date" id="jn-tgl-all" value="${tglForm}" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></div>
-                        <select onchange="if(this.value) document.getElementById('jn-tgl-all').value=this.value" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0" title="Pilih tanggal pertemuan dari keterangan alokasi waktu (Sem 1 & 2)">
+                        <div class="flex items-center gap-2 text-xs"><span class="font-bold">Tanggal</span><input type="date" id="jn-tgl-all" value="${tglForm}" onchange="jnIsiDariTanggal(this.value)" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 bg-white"></div>
+                        <select onchange="if(this.value){document.getElementById('jn-tgl-all').value=this.value;jnIsiDariTanggal(this.value);}" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0" title="Pilih tanggal pertemuan dari keterangan alokasi waktu (Sem 1 & 2)">
                             <option value="">Pilih tanggal pertemuan (Sem 1 & 2)…</option>
-                            ${semuaSesi.map(x => `<option value="${x.tgl}">P${x.no} • ${x.hari}, ${fmtTglPendek(x.tgl)} ${x.tgl.slice(0, 4)}</option>`).join('')}
+                            ${jurnalTanggalGabungan(sp).map(x => `<option value="${x.tgl}">${escEd(x.label)}</option>`).join('')}
                         </select>
                         <select id="jn-bab-all" onchange="jnBabUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${kelas.length ? kelasLabel.length && semuaKeyKelas.map(kk => jurnalOpsiBab(kk, bukaBabUmum)).join('') : ''}</select>
                         <select id="jn-pert-all" onchange="jnPertUmum(this.value)" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold bg-white min-w-0">${jurnalOpsiPert(semuaKeyKelas[0], 0, 0)}</select>
@@ -6828,7 +7419,7 @@
                             hari.sesi.push({
                                 id: ts() + Math.random().toString(36).slice(2, 6),
                                 kelas: rb.label,
-                                jam: isian.jam !== undefined ? isian.jam : 0,
+                                jam: isian.jam !== undefined ? isian.jam : ((sx.jam && sx.jam[0]) || 0),
                                 tp: sx.bab || '-',
                                 kode: sx.kode || '',
                                 pert: sx.label,
