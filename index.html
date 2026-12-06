@@ -1713,12 +1713,25 @@
         let googleAccessToken = null;
 
         let lastLocalEditAt = 0;
+        let lastTypingAt = 0;
+        document.addEventListener('input', () => { lastTypingAt = Date.now(); }, true);
 
         // Setiap perubahan nilai dicatat waktunya per kolom (_ts), sehingga saat data digabung
         // dari cloud, nilai yang PALING BARU yang menang (bukan salinan lama, mis. angka 85 lama).
         function touchField(st, path) {
             if (!st._ts) st._ts = {};
             st._ts[path] = Date.now();
+        }
+
+        // Catatan kelas yang dihapus (tombstone): kelas dianggap dibuat ulang hanya bila dibuatAt lebih baru
+        function terapkanTombstoneKelas(localSp, cloudTomb) {
+            localSp.rombelHapus = localSp.rombelHapus || {};
+            Object.keys(cloudTomb || {}).forEach(rId => {
+                const lr = localSp.rombels[rId];
+                if (lr && (lr.dibuatAt || 0) > cloudTomb[rId]) return;
+                if (lr) delete localSp.rombels[rId];
+                localSp.rombelHapus[rId] = Math.max(localSp.rombelHapus[rId] || 0, cloudTomb[rId]);
+            });
         }
 
         function mergeStudentRecords(local, cloud) {
@@ -3760,26 +3773,32 @@
             const chosenRombels = Array.from(document.querySelectorAll('.mgr-rombel-cb:checked'))
                 .filter(cb => chosenGrades.includes(cb.dataset.grade));
 
+            const keepIds = new Set();
             if (chosenRombels.length === 0) {
                 const defaultR = buildDefaultRombel(chosenGrades[0], 'A', sp.profile);
-                sp.rombels[defaultR.id] = defaultR;
+                keepIds.add(defaultR.id);
+                if (!sp.rombels[defaultR.id]) { defaultR.dibuatAt = Date.now(); sp.rombels[defaultR.id] = defaultR; }
             } else {
-                const keepIds = new Set();
                 chosenRombels.forEach(cb => {
                     const g = cb.dataset.grade;
                     const sec = cb.dataset.sec;
                     const rId = `${g}-${sec}`;
                     keepIds.add(rId);
                     if (!sp.rombels[rId]) {
-                        sp.rombels[rId] = buildDefaultRombel(g, sec, sp.profile);
-                    }
-                });
-                Object.keys(sp.rombels).forEach(existingId => {
-                    if (!keepIds.has(existingId)) {
-                        delete sp.rombels[existingId];
+                        const baru = buildDefaultRombel(g, sec, sp.profile);
+                        baru.dibuatAt = Date.now();
+                        sp.rombels[rId] = baru;
                     }
                 });
             }
+            sp.rombelHapus = sp.rombelHapus || {};
+            Object.keys(sp.rombels).forEach(existingId => {
+                if (!keepIds.has(existingId)) {
+                    delete sp.rombels[existingId];
+                    sp.rombelHapus[existingId] = Date.now();
+                }
+            });
+            keepIds.forEach(rId => { delete sp.rombelHapus[rId]; });
 
             getActiveRombel(sp);
             persist();
@@ -6898,6 +6917,7 @@ function pdfJadwalGuru(grid, kode) {
             const st = r.students.find(s => s.id === studentId);
             if (st && st.lkpdSubmissions?.[tpCode]) {
                 st.lkpdSubmissions[tpCode].score = Math.max(0, Math.min(100, Number(scoreVal) || 0));
+                if (!st.scores) st.scores = {};
                 st.scores[tpCode] = st.lkpdSubmissions[tpCode].score;
                 touchField(st, 'lkpdSubmissions.' + tpCode);
                 touchField(st, 'scores.' + tpCode);
@@ -8836,7 +8856,10 @@ function pdfJadwalGuru(grid, kode) {
                     if (!localSp) {
                         state.teacherSpaces[normEmail] = json.teacherSpace;
                     } else {
+                        terapkanTombstoneKelas(localSp, json.teacherSpace.rombelHapus);
                         Object.entries(json.teacherSpace.rombels || {}).forEach(([rId, cloudR]) => {
+                            if (localSp.rombelHapus[rId] && (cloudR.dibuatAt || 0) <= localSp.rombelHapus[rId]) return;
+                            delete localSp.rombelHapus[rId];
                             if (!localSp.rombels[rId]) {
                                 localSp.rombels[rId] = cloudR;
                             } else {
@@ -8886,7 +8909,10 @@ function pdfJadwalGuru(grid, kode) {
                     if (!localSp) {
                         state.teacherSpaces[tKey] = json.teacherSpace;
                     } else {
+                        terapkanTombstoneKelas(localSp, json.teacherSpace.rombelHapus);
                         Object.entries(json.teacherSpace.rombels || {}).forEach(([rId, cloudR]) => {
+                            if (localSp.rombelHapus[rId] && (cloudR.dibuatAt || 0) <= localSp.rombelHapus[rId]) return;
+                            delete localSp.rombelHapus[rId];
                             if (!localSp.rombels[rId]) {
                                 localSp.rombels[rId] = cloudR;
                             } else {
@@ -9342,7 +9368,7 @@ function pdfJadwalGuru(grid, kode) {
                 if (changed) pushNotifs(diffTeacherSnapshots(snapBefore, teacherSnapshot(getActiveSpace())));
                 if (changed || teacherRefreshPending) {
                     const ae = document.activeElement;
-                    const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !manual;
+                    const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !manual && Date.now() - lastTypingAt < 8000;
                     if (typing) {
                         teacherRefreshPending = true; // render nanti setelah guru selesai mengetik
                     } else {
@@ -9363,6 +9389,8 @@ function pdfJadwalGuru(grid, kode) {
         setInterval(() => {
             if (!document.hidden) refreshTeacherFromCloud(false);
         }, TEACHER_AUTO_REFRESH_MS);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTeacherFromCloud(false); });
+        window.addEventListener('focus', () => refreshTeacherFromCloud(false));
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) refreshTeacherFromCloud(false);
         });
