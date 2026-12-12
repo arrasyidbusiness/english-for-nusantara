@@ -8826,11 +8826,19 @@ function pdfJadwalGuru(grid, kode) {
             const teacherRec = state.teachers.find(t => normalizeStr(t.email) === normalizeStr(state.auth.teacherKey));
 
             try {
+                let kirimSpace = sp;
+                if (state.auth.role === 'student') {
+                    // Siswa hanya mengirim datanya sendiri (server menggabung hanya data siswa itu)
+                    try {
+                        const { r, st } = getLoggedStudent();
+                        kirimSpace = { profile: {}, rombels: { [r.id]: { id: r.id, label: r.label, grade: r.grade, students: [st] } } };
+                    } catch (e) { kirimSpace = sp; }
+                }
                 const payload = {
                     action: 'syncTeacherDriveBackup',
                     email: state.auth.teacherKey,
                     teacherRecord: teacherRec,
-                    teacherSpace: sp
+                    teacherSpace: kirimSpace
                 };
                 payload.senderRole = state.auth.role || 'teacher';
                 if (state.auth.role === 'student') {
@@ -8843,7 +8851,7 @@ function pdfJadwalGuru(grid, kode) {
                 const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify(payload)
-                });
+                }, 60000);
                 const json = await res.json();
                 berhasil = !!json && json.status !== 'error' && json.status !== 'deleted';
                 sp.driveSync.connected = true;
@@ -9447,6 +9455,7 @@ function pdfJadwalGuru(grid, kode) {
                         if (activeModuleId) renderWorkspace(activeModuleId); else renderTeacherPortal();
                     } else {
                         renderStudentPortal();
+                        cobaKirimUlangSiswa();
                     }
                 } catch (e) { /* offline: tetap pakai data lokal */ }
             };
