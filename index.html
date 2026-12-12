@@ -8132,6 +8132,13 @@ function pdfJadwalGuru(grid, kode) {
                 st.scores[tpCode] = score;
                 touchField(st, 'scores.' + tpCode);
             }
+            // Ujian STS (kunci STS-<jenjang>-<semester>) langsung mengisi kolom STS 1 / STS 2 di Daftar Nilai
+            const mSts = runner.key.match(/^STS-.+-([12])$/);
+            if (mSts) {
+                const kolom = 'sts' + mSts[1];
+                st[kolom] = score;
+                touchField(st, kolom);
+            }
             state.studentUI.examRunner = null;
             exitExamFullscreen();
             persist(true);
@@ -9397,16 +9404,20 @@ function pdfJadwalGuru(grid, kode) {
 
         async function bootCloudHydration() {
             if (!getGasUrl()) return;
-            try {
-                await syncAdminCloud(true);
-                if (state.auth.role === 'teacher' && state.auth.teacherKey) {
+            // Data kelas/nilai ditarik langsung saat portal dibuka, tidak menunggu sinkron admin
+            const tarikKelas = async () => {
+                if (!state.auth.teacherKey || !(state.auth.role === 'teacher' || state.auth.role === 'student')) return;
+                try {
                     await pullTeacherFromCloud(state.auth.teacherKey);
-                    renderTeacherPortal();
-                } else if (state.auth.role === 'student' && state.auth.teacherKey) {
-                    await pullTeacherFromCloud(state.auth.teacherKey);
-                    renderStudentPortal();
-                }
-            } catch (e) { /* lanjutkan mode offline jika jaringan terputus */ }
+                    if (state.auth.role === 'teacher') {
+                        if (activeModuleId) renderWorkspace(activeModuleId); else renderTeacherPortal();
+                    } else {
+                        renderStudentPortal();
+                    }
+                } catch (e) { /* offline: tetap pakai data lokal */ }
+            };
+            const sinkronAdmin = async () => { try { await syncAdminCloud(true); } catch (e) { /* abaikan */ } };
+            await Promise.all([tarikKelas(), sinkronAdmin()]);
         }
 
         window.addEventListener('DOMContentLoaded', () => {
