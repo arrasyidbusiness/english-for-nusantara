@@ -8807,10 +8807,22 @@ function pdfJadwalGuru(grid, kode) {
             return { sheetName: `Nilai_${safeName}`, headers, rows };
         }
 
+        // Permintaan ke Apps Script dengan batas waktu: jaringan yang menggantung tidak boleh mengunci penarikan data
+        async function fetchGas(url, opts, ms = 25000) {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), ms);
+            try {
+                return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+            } finally {
+                clearTimeout(t);
+            }
+        }
+
         async function syncTeacherToCloud(silent = false) {
             const gasUrl = getGasUrl();
-            if (!gasUrl) return;
+            if (!gasUrl) return false;
             const sp = getActiveSpace();
+            let berhasil = false;
             const teacherRec = state.teachers.find(t => normalizeStr(t.email) === normalizeStr(state.auth.teacherKey));
 
             try {
@@ -8828,11 +8840,12 @@ function pdfJadwalGuru(grid, kode) {
                 if (state.auth.role === 'teacher') {
                     try { payload.gradeTable = buildGradeTable(sp); } catch (e) { /* abaikan */ }
                 }
-                const res = await fetch(gasUrl, {
+                const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify(payload)
                 });
                 const json = await res.json();
+                berhasil = !!json && json.status !== 'error' && json.status !== 'deleted';
                 sp.driveSync.connected = true;
                 sp.driveSync.lastSync = new Date().toLocaleString('id-ID');
                 if (json.fileUrl) sp.driveSync.fileUrl = json.fileUrl;
@@ -8841,6 +8854,20 @@ function pdfJadwalGuru(grid, kode) {
             } catch (err) {
                 if (!silent) showToast('Gagal menghubungi server Apps Script. Pastikan kode Code.gs sudah di-deploy (Anyone).');
             }
+            // Hasil ujian/LKPD siswa yang belum sampai ke server akan dikirim ulang otomatis
+            if (state.auth.role === 'student') {
+                const spS = getActiveSpace();
+                spS.pendingStudentPush = !berhasil;
+                persist(true);
+            }
+            return berhasil;
+        }
+
+        // Kirim ulang hasil siswa yang gagal terkirim (misalnya saat internet putus)
+        function cobaKirimUlangSiswa() {
+            if (state.auth.role !== 'student' || !getGasUrl() || !navigator.onLine) return;
+            if (!getActiveSpace().pendingStudentPush) return;
+            pushStudentResultToCloud();
         }
 
         async function pullTeacherFromCloud(email) {
@@ -8848,7 +8875,7 @@ function pdfJadwalGuru(grid, kode) {
             if (!gasUrl || !email) return;
             const normEmail = normalizeStr(email);
             try {
-                const res = await fetch(gasUrl, {
+                const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify({ action: 'loadTeacherDriveBackup', email: normEmail })
                 });
@@ -8905,7 +8932,7 @@ function pdfJadwalGuru(grid, kode) {
             const gasUrl = getGasUrl();
             if (!gasUrl) return;
             try {
-                const res = await fetch(gasUrl, {
+                const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify({ action: 'loadClassByCode', classCode })
                 });
@@ -8976,7 +9003,7 @@ function pdfJadwalGuru(grid, kode) {
                 return;
             }
             try {
-                const res = await fetch(gasUrl, {
+                const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify({ action: 'adminSync', teachers: state.teachers, tokens: state.tokens })
                 });
@@ -9310,9 +9337,12 @@ function pdfJadwalGuru(grid, kode) {
         }
 
         let studentRefreshBusy = false;
+        let studentRefreshStart = 0;
         async function refreshStudentFromCloud() {
-            if (state.auth.role !== 'student' || !getGasUrl() || studentRefreshBusy || examIsRunning()) return;
+            if (state.auth.role !== 'student' || !getGasUrl() || examIsRunning()) return;
+            if (studentRefreshBusy && Date.now() - studentRefreshStart < 40000) return;
             studentRefreshBusy = true;
+            studentRefreshStart = Date.now();
             try {
                 ensureNotifLoaded();
                 const info = getLoggedStudent();
@@ -9339,15 +9369,17 @@ function pdfJadwalGuru(grid, kode) {
         }
 
         setInterval(() => {
-            if (!document.hidden) refreshStudentFromCloud();
+            if (!document.hidden) { cobaKirimUlangSiswa(); refreshStudentFromCloud(); }
         }, 30000);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) refreshStudentFromCloud();
+            if (!document.hidden) { cobaKirimUlangSiswa(); refreshStudentFromCloud(); }
         });
+        window.addEventListener('online', () => cobaKirimUlangSiswa());
 
         // ---- Pembaruan otomatis portal guru: hasil ujian/LKPD siswa masuk tanpa muat ulang halaman ----
         const TEACHER_AUTO_REFRESH_MS = 15000;
         let teacherRefreshBusy = false;
+        let teacherRefreshStart = 0;
         let teacherRefreshPending = false;
 
         function studentDataSignature(sp) {
@@ -9360,10 +9392,12 @@ function pdfJadwalGuru(grid, kode) {
         }
 
         async function refreshTeacherFromCloud(manual = false) {
-            if (state.auth.role !== 'teacher' || !getGasUrl() || teacherRefreshBusy) return;
+            if (state.auth.role !== 'teacher' || !getGasUrl()) return;
+            if (teacherRefreshBusy && Date.now() - teacherRefreshStart < 40000) return;
             // Jangan menarik data saat guru baru saja mengedit (menunggu sinkron ke cloud selesai)
             if (!manual && Date.now() - lastLocalEditAt < 6000) return;
             teacherRefreshBusy = true;
+            teacherRefreshStart = Date.now();
             try {
                 ensureNotifLoaded();
                 const before = studentDataSignature(getActiveSpace());
