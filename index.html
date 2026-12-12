@@ -1761,11 +1761,65 @@
             return out;
         }
 
+        // Cadangan kecil progres siswa: tetap tersimpan walaupun penyimpanan utama penuh
+        function progresKeySiswa() {
+            return state.auth && state.auth.role === 'student' && state.auth.teacherKey && state.auth.studentId != null
+                ? `efn_progres_${normalizeStr(state.auth.teacherKey)}_${state.auth.studentId}` : null;
+        }
+
+        function simpanProgresSiswa() {
+            const key = progresKeySiswa();
+            if (!key) return;
+            try {
+                const { st, r } = getLoggedStudent();
+                localStorage.setItem(key, JSON.stringify({
+                    rombelId: r.id, studentName: st.name,
+                    examResults: st.examResults || {}, scores: st.scores || {}, lkpdSubmissions: st.lkpdSubmissions || {},
+                    examViolations: st.examViolations || {}, interaktif: st.interaktif || {},
+                    sts1: st.sts1, sas1: st.sas1, sts2: st.sts2, sas2: st.sas2, remedial1: st.remedial1, remedial2: st.remedial2,
+                    _ts: st._ts || {}, belumTerkirim: !!getActiveSpace().pendingStudentPush, disimpan: Date.now()
+                }));
+            } catch (e) { /* abaikan: cadangan hanya pelengkap */ }
+        }
+
+        // Pulihkan progres yang belum sempat terkirim/tersimpan dengan menggabungkan berdasarkan waktu perubahan
+        function pulihkanProgresSiswa() {
+            const key = progresKeySiswa();
+            if (!key) return;
+            let cad = null;
+            try { cad = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { cad = null; }
+            if (!cad) return;
+            try {
+                const { st, r } = getLoggedStudent();
+                if (cad.rombelId && cad.rombelId !== r.id) return;
+                const gabung = mergeStudentRecords(cad, st);
+                ['examResults', 'scores', 'lkpdSubmissions', 'examViolations', 'interaktif', 'sts1', 'sas1', 'sts2', 'sas2', 'remedial1', 'remedial2'].forEach(k => {
+                    if (gabung[k] !== undefined) st[k] = gabung[k];
+                });
+                st._ts = gabung._ts;
+                if (cad.belumTerkirim) getActiveSpace().pendingStudentPush = true;
+            } catch (e) { /* abaikan */ }
+        }
+
+        let peringatanPenuhTampil = false;
         function persist(skipAutoCloud = false) {
+            simpanProgresSiswa();
             try {
                 localStorage.setItem(MASTER_STORE_KEY, JSON.stringify(state));
+                peringatanPenuhTampil = false;
             } catch (e) {
-                console.warn('Penyimpanan lokal penuh:', e);
+                // Penyimpanan penuh: salinan lokal dikosongkan dari isi materi (server tetap menyimpannya)
+                try {
+                    const ringan = JSON.parse(JSON.stringify(state));
+                    Object.values(ringan.teacherSpaces || {}).forEach(sp => (sp.uploadedResources || []).forEach(x => { if (x.content) x.content = ''; }));
+                    localStorage.setItem(MASTER_STORE_KEY, JSON.stringify(ringan));
+                } catch (e2) {
+                    console.warn('Penyimpanan lokal penuh:', e2);
+                }
+                if (!peringatanPenuhTampil) {
+                    peringatanPenuhTampil = true;
+                    showToast('Penyimpanan perangkat hampir penuh. Hasil terbaru tetap dicatat dan dikirim ke server.');
+                }
             }
             if (!skipAutoCloud) lastLocalEditAt = Date.now();
             if (!skipAutoCloud && state.auth.role === 'teacher' && getGasUrl()) {
@@ -8976,6 +9030,7 @@ function pdfJadwalGuru(grid, kode) {
                         if (json.teacherSpace.interaktifEdits) localSp.interaktifEdits = json.teacherSpace.interaktifEdits;
                     }
                     ensureTkaBanksInSpace(state.teacherSpaces[tKey]);
+                    if (state.auth.role === 'student' && state.auth.teacherKey && normalizeStr(state.auth.teacherKey) === tKey) pulihkanProgresSiswa();
                     persist(true);
                 }
             } catch (e) { /* abaikan jika offline */ }
@@ -9466,6 +9521,7 @@ function pdfJadwalGuru(grid, kode) {
         window.addEventListener('DOMContentLoaded', () => {
             initHeroBannerImage();
             renderApp();
+            try { pulihkanProgresSiswa(); } catch (e) { /* abaikan */ }
             bootCloudHydration();
         });
     </script>
