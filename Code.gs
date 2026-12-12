@@ -1,3 +1,4 @@
+const ADMIN_UTAMA_ = 'taufiqurrohman14@guru.smp.belajar.id';
 // =====================================================================
 // Code.gs — English For Nusantara (VERSI TERBARU, PENGGANTI PENUH)
 // Perubahan: (1) kolom nilai lengkap & otomatis di Google Sheets,
@@ -298,7 +299,23 @@ function mergeTeacherSpace_(stored, incoming, senderRole, studentName) {
   Object.keys(iRombels).forEach(k => { ids[k] = true; });
   const me = normName_(studentName);
 
+  // Kelas yang dihapus guru dicatat sebagai "tombstone" (rombelHapus) agar tidak hidup kembali
+  // dari salinan lama. Kelas yang kembali dibuat guru (ada di kiriman guru) menghapus tombstone-nya.
+  // Kelas dianggap dibuat ulang hanya bila waktu pembuatannya (dibuatAt) lebih baru daripada waktu hapusnya,
+  // sehingga salinan lama dari perangkat lain tidak menghidupkan kembali kelas yang sudah dihapus.
+  const tomb = {};
+  Object.keys(stored.rombelHapus || {}).forEach(k => { tomb[k] = stored.rombelHapus[k]; });
+  if (!studentSender) {
+    Object.keys(incoming.rombelHapus || {}).forEach(k => { tomb[k] = Math.max(tomb[k] || 0, incoming.rombelHapus[k] || 0); });
+    Object.keys(tomb).forEach(rId => {
+      const ir = iRombels[rId];
+      if (ir && (ir.dibuatAt || 0) > tomb[rId]) delete tomb[rId];
+    });
+  }
+  result.rombelHapus = tomb;
+
   Object.keys(ids).forEach(rId => {
+    if (tomb[rId]) { delete result.rombels[rId]; return; }
     const sr = sRombels[rId];
     const ir = iRombels[rId];
     if (!sr && ir) {
@@ -709,7 +726,11 @@ const PAKET_DEFAULT_ = {
 
 function adminOk_(body) {
   const k = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
-  return !!k && String(body.adminKey || '') === k;
+  if (!k) return false;
+  const pass = String(body.adminKey || '');
+  if (pass === k) return true;
+  const a = daftarAdmin_()[String(body.adminEmail || '').trim().toLowerCase()];
+  return !!a && a.hash === hashAdmin_(a.salt, pass);
 }
 
 function getRegistry_(root) {
@@ -964,6 +985,123 @@ function lisensiAksi_(action, body, root) {
   return null;
 }
 
+function hashAdmin_(salt, pass) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + pass, Utilities.Charset.UTF_8));
+}
+
+function daftarAdmin_() {
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('ADMIN_LIST') || '{}');
+}
+
+function akunAdminAksi_(action, body) {
+  if (['adminLogin', 'listAdmins', 'addAdmin', 'deleteAdmin'].indexOf(action) < 0) return null;
+  const props = PropertiesService.getScriptProperties();
+  const k = props.getProperty('ADMIN_KEY');
+  if (!k) return { status: 'error', code: 'BELUM_DIATUR', message: 'ADMIN_KEY belum dibuat' };
+  const utama = String(body.adminKey || '') === k;
+  const email = String(body.adminEmail || '').trim().toLowerCase();
+  if (action === 'adminLogin') {
+    if ((utama && email === ADMIN_UTAMA_) || (!utama && adminOk_(body))) return { status: 'ok', utama: utama };
+    Utilities.sleep(1000);
+    return { status: 'error', code: 'DITOLAK' };
+  }
+  if (!utama) return { status: 'error', message: 'Hanya admin utama' };
+  const list = daftarAdmin_();
+  const target = String(body.email || '').trim().toLowerCase();
+  if (action === 'addAdmin') {
+    if (!target || target === ADMIN_UTAMA_ || String(body.password || '').length < 8) return { status: 'error', message: 'Email atau password tidak valid' };
+    const salt = Utilities.getUuid();
+    list[target] = { salt: salt, hash: hashAdmin_(salt, String(body.password)) };
+  }
+  if (action === 'deleteAdmin') delete list[target];
+  if (action !== 'listAdmins') props.setProperty('ADMIN_LIST', JSON.stringify(list));
+  return { status: 'ok', admins: Object.keys(list) };
+}
+
+function backupFolder_(root) {
+  const it = root.getFoldersByName('Backup');
+  return it.hasNext() ? it.next() : root.createFolder('Backup');
+}
+
+function buatBackup_(root, label, simpan) {
+  const files = {};
+  const it = root.getFiles();
+  while (it.hasNext()) {
+    const f = it.next(), n = f.getName();
+    if (n === 'master_registry.json' || (n.indexOf('teacher_') === 0 && n.slice(-5) === '.json')) {
+      try { files[n] = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) {}
+    }
+  }
+  const stamp = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd_HHmmss');
+  const nama = 'backup_' + stamp + (label ? '_' + label : '') + '.json';
+  const isi = JSON.stringify({ app: 'English For Nusantara', dibuat: new Date().toISOString(), files: files });
+  const folder = backupFolder_(root);
+  const file = folder.createFile(nama, isi, MimeType.PLAIN_TEXT);
+  // hapus cadangan lama (simpan N terbaru)
+  const daftar = [];
+  const all = folder.getFiles();
+  while (all.hasNext()) { const f = all.next(); if (f.getName().indexOf('backup_') === 0) daftar.push(f); }
+  daftar.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  daftar.slice(simpan || 30).forEach(function (f) { f.setTrashed(true); });
+  return { id: file.getId(), name: nama, url: file.getUrl(), size: file.getSize(), jumlahFile: Object.keys(files).length };
+}
+
+function backupHarian() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { buatBackup_(getOrCreateRootFolder(), 'otomatis', 30); } finally { lock.releaseLock(); }
+}
+
+function pasangBackupHarian() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'backupHarian') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('backupHarian').timeBased().everyDays(1).atHour(2).create();
+}
+
+function backupAksi_(action, body, root) {
+  if (action === 'getSchool') {
+    const reg = getRegistry_(root);
+    return { status: 'ok', school: reg.school || null };
+  }
+  if (action === 'setSchool') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    const s = body.school || {}, out = {};
+    ['sekolah', 'alamat', 'kota', 'kepsek', 'nipKepsek', 'tahunAjaran'].forEach(function (k) { out[k] = String(s[k] || '').slice(0, 200); });
+    out.logoDataUrl = String(s.logoDataUrl || '').length < 400000 ? String(s.logoDataUrl || '') : '';
+    const reg = getRegistry_(root);
+    reg.school = out;
+    writeJsonFile(root, 'master_registry.json', reg);
+    return { status: 'ok' };
+  }
+  if (action === 'backupNow') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    const r = buatBackup_(root, body.label ? String(body.label).replace(/[^A-Za-z0-9-]/g, '') : '', 30);
+    return { status: 'ok', backup: r };
+  }
+  if (action === 'listBackups') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    const out = [], it = backupFolder_(root).getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      if (f.getName().indexOf('backup_') === 0) out.push({ id: f.getId(), name: f.getName(), url: f.getUrl(), size: f.getSize(), at: f.getDateCreated().getTime() });
+    }
+    out.sort(function (a, b) { return b.at - a.at; });
+    return { status: 'ok', backups: out.slice(0, 40) };
+  }
+  if (action === 'restoreBackup') {
+    if (!adminOk_(body)) return { status: 'error', message: 'Kunci admin salah' };
+    let snap;
+    try { snap = JSON.parse(DriveApp.getFileById(String(body.id)).getBlob().getDataAsString('UTF-8')); } catch (e) { return { status: 'error', message: 'Berkas cadangan tidak dapat dibaca' }; }
+    if (!snap || !snap.files) return { status: 'error', message: 'Format cadangan tidak dikenali' };
+    const pra = buatBackup_(root, 'pra-pulih', 30);
+    let n = 0;
+    Object.keys(snap.files).forEach(function (nama) {
+      if (nama === 'master_registry.json' || (nama.indexOf('teacher_') === 0 && nama.slice(-5) === '.json')) { writeJsonFile(root, nama, snap.files[nama]); n++; }
+    });
+    return { status: 'ok', dipulihkan: n, cadanganSebelumnya: pra.name };
+  }
+  return null;
+}
+
 function doGet(e) {
   return ContentService
     .createTextOutput(JSON.stringify({ status: 'ok', service: 'English For Nusantara Sheets & Drive Active' }))
@@ -978,11 +1116,15 @@ function doPost(e) {
     const root = getOrCreateRootFolder();
 
     // Aksi yang menulis data dikunci agar beberapa pengirim tidak saling menimpa
-    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPublicEdits', 'setPrices', 'setPermissions', 'adminSaveEdits'].indexOf(action) >= 0) {
+    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPublicEdits', 'setPrices', 'setPermissions', 'adminSaveEdits', 'restoreBackup', 'setSchool'].indexOf(action) >= 0) {
       lock = LockService.getScriptLock();
       lock.waitLock(30000);
     }
 
+    const akun = akunAdminAksi_(action, body);
+    if (akun) return jsonResponse(akun);
+    const bk = backupAksi_(action, body, root);
+    if (bk) return jsonResponse(bk);
     const lisensi = lisensiAksi_(action, body, root);
     if (lisensi) return jsonResponse(lisensi);
 
@@ -1046,14 +1188,19 @@ function doPost(e) {
       }
       writeJsonFile(root, 'master_registry.json', registry);
 
-      // Tulis ke Google Sheets (semua tab) dari data yang sudah digabung
+      // Data sudah tersimpan: kunci dilepas sekarang, agar pengiriman siswa lain tidak menunggu
+      // pekerjaan berat (Sheets & WA) di bawah. Sheets akan ditulis ulang pada sinkron guru berikutnya.
+      if (lock) { try { lock.releaseLock(); } catch (x) {} lock = null; }
+      if (senderRole === 'student') return jsonResponse({ status: 'ok', fileUrl: fileUrl });
+
+      // Tulis ke Google Sheets (semua tab) dari data yang sudah digabung (hanya dari sinkron guru)
       const allSpaces = loadAllTeacherSpacesMap(root);
       allSpaces[email] = mergedSpace;
-      syncToGoogleSheets(root, registry, allSpaces);
+      try { syncToGoogleSheets(root, registry, allSpaces); } catch (shErr) { console.error('Sheets gagal: ' + shErr); }
 
       // Rekap lengkap per guru (termasuk Nilai Akhir) dari aplikasi guru
-      if (senderRole !== 'student' && body.gradeTable) {
-        tulisRekapNilai_(root, body.gradeTable);
+      if (body.gradeTable) {
+        try { tulisRekapNilai_(root, body.gradeTable); } catch (rkErr) { console.error('Rekap gagal: ' + rkErr); }
       }
 
       // Notifikasi WhatsApp (jika diaktifkan guru & token tersedia); kegagalan tidak mengganggu sinkron
