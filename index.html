@@ -229,13 +229,18 @@
     </style>
 <style id="efn-sejuk">
 @media screen {
-  html:not(.esidu-dark) body { background: linear-gradient(180deg,#e3f1f6 0%,#e8f5f1 100%) fixed !important; }
-  html:not(.esidu-dark) .bg-white { background-color: #f3fafc !important; }
-  html:not(.esidu-dark) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { background-color: #f8fcfd; }
+  html:not(.esidu-dark) body { background: linear-gradient(180deg,#c5dde8 0%,#cbe3dd 100%) fixed !important; }
+  html:not(.esidu-dark) .bg-white { background-color: #ebf5f8 !important; }
+  html:not(.esidu-dark) header { background: #081a38 !important; }
+  html:not(.esidu-dark) nav.sticky { background-color: #d8eaf1 !important; }
+  #sel-grade, #sel-rombel { background-color: #1d3a6b !important; color: #fff !important; border-color: #6f93c9 !important; }
+  #sel-grade option, #sel-rombel option { background: #fff; color: #10254a; }
+  html:not(.esidu-dark) :is(input:not([type=checkbox]):not([type=radio]),select,textarea):not([class*="bg-"]) { background-color: #f8fcfd; }
   html:not(.esidu-dark) .doc-table td { background-color: #f3fafc; }
   html:not(.esidu-dark) .doc-table td[class*="bg-"] { background-color: #e2effa; }
 }
 </style>
+<style>.efn-cetak{display:none}@media print{.efn-cetak{display:block}#ana-cetak{page-break-inside:avoid}}</style>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -334,7 +339,7 @@
                 </div>
 
                 <!-- Bar Judul & Highlight Portal di Bawah Gambar -->
-                <div class="bg-gradient-to-r from-navy-deep via-navy to-royal px-5 sm:px-8 py-4 sm:py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-white">
+                <div class="bg-gradient-to-r from-[#06122b] via-[#0b2149] to-[#14386f] px-5 sm:px-8 py-4 sm:py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-white">
                     <div>
                         <div class="inline-flex items-center gap-2 bg-white/15 border border-white/20 text-gold px-3 py-0.5 rounded-full">
                             <span class="w-2 h-2 rounded-full bg-gold animate-pulse"></span>
@@ -1047,7 +1052,7 @@
             { id: 'soal-uas-sas', title: 'Soal UAS / SAS', featured: false },
             { id: 'soal-tka', title: 'Soal TKA (Tes Kemampuan Akademik)', featured: true },
             { id: 'daftar-nilai', title: 'Daftar Nilai', featured: false },
-            { id: 'katrol-nilai', title: 'Tools Penilaian dan Analisis', featured: true },
+            { id: 'katrol-nilai', title: 'Penilaian Dan Analisis', featured: true },
             { id: 'presensi', title: 'Presensi (30 Pertemuan)', featured: false },
             { id: 'jurnal-mengajar', title: 'Jurnal Mengajar', featured: false },
             { id: 'rekap-rapor', title: 'Rekap Nilai Rapor', featured: true },
@@ -3893,7 +3898,7 @@
                 st.id = 'print-page-style';
                 document.head.appendChild(st);
             }
-            const wide = ['daftar-nilai', 'presensi'].includes(modId);
+            const wide = ['daftar-nilai', 'presensi', 'katrol-nilai'].includes(modId);
             st.textContent = wide ? '@page { size: A4 portrait; margin: 8mm; }' : '@page { size: A4; }';
         }
 
@@ -9685,7 +9690,7 @@ function isMapelInggris(sp) {
 function teacherModulesFor() {
     const base = isMapelInggris() ? TEACHER_MODULES : TEACHER_MODULES.filter(m => m.id !== 'edit-interaktif');
     const out = [];
-    base.forEach(m => { out.push(m); if (m.id === 'daftar-nilai') out.push({ id: 'katrol-nilai', title: 'Tools Penilaian dan Analisis', featured: true }); });
+    base.forEach(m => { out.push(m); if (m.id === 'daftar-nilai') out.push({ id: 'katrol-nilai', title: 'Penilaian Dan Analisis', featured: true }); });
     return out;
 }
 
@@ -10128,7 +10133,7 @@ function esiduMapelDetail(k, g) {
 }
 
 /* =========================================================================
-   TOOLS PENILAIAN DAN ANALISIS: Katrol Nilai | Perhitungan Nilai ASAS | Analisis Soal
+   PENILAIAN DAN ANALISIS: Katrol Nilai | Perhitungan Nilai ASAS | Analisis Soal
    ========================================================================= */
 const esiduTool = { tab: 'asas' };
 function esiduToolTab(t) { esiduTool.tab = t; renderWorkspace('katrol-nilai'); }
@@ -10192,7 +10197,7 @@ function esiduKatrolUnggah(ev) {
 const esiduHit = { k: null };
 function esiduHitDaftar(sp) {
     const sem = esiduSemKey(sp), tps = getFilteredTps(sp, sp.activeGrade, sp.activeSemester);
-    return tps.map((t, i) => ({ k: 'UH:' + t.code, label: `UH${i + 1} (${t.code})`, tp: t.code }))
+    return tps.map((t, i) => ({ k: 'UH:' + t.code, label: `TP${i + 1} (${t.code})`, tp: t.code }))
         .concat([{ k: 'STS' + sem, label: `STS Semester ${sem}`, f: 'sts' + sem }, { k: 'SAS' + sem, label: `ASAS Semester ${sem}`, f: 'sas' + sem }]);
 }
 function esiduHitStore(r) { if (!r.hitung) r.hitung = { cfg: {}, data: {} }; return r.hitung; }
@@ -10264,7 +10269,7 @@ function esiduAsasHtml(sp, r) {
     const avg = a => a.reduce((p, q) => p + q, 0) / (a.length || 1);
     const tuntas = hs.filter(x => x.ket === 'Tuntas').length;
     const foot = (label, fn, ket) => `<tr style="background:#e0e7ff"><td colspan="3" class="font-extrabold">${label}</td><td></td><td></td>${st(fn)}<td class="text-center font-extrabold text-xs">${ket}</td></tr>`;
-    return `<div class="no-print rounded-2xl overflow-hidden border border-slate-200 mb-3 text-xs">
+    return `<div class="efn-cetak" style="margin-bottom:6px;font-size:12px"><b>DAFTAR NILAI — JENIS PENILAIAN: ${esiduEsc(j.label)}</b><br>${esiduEsc(r.label)} · Semester ${esiduSemKey(sp)} · TA ${esiduEsc(sp.profile.tahunAjaran)} · Guru: ${esiduEsc(sp.profile.nama)}</div><div class="no-print rounded-2xl overflow-hidden border border-slate-200 mb-3 text-xs">
         <div style="background:#1e3a8a;color:#fff;padding:10px 14px"><p class="font-extrabold text-sm">DAFTAR NILAI ${esiduEsc(j.label.toUpperCase())}</p>
             <p style="color:#e2e8f0">Pengolahan nilai otomatis: PG + Esai + Katrol otomatis (KKTP) + Katrol manual → Hasil Akhir, tersinkron ke Daftar Nilai.</p></div>
         <div class="flex flex-wrap gap-3 p-3 bg-white">
@@ -10450,14 +10455,34 @@ function esiduAnaPgHtml(sp, r) {
     return `<div class="no-print bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs text-navy space-y-2">
         <p><strong>Analisis Soal — ${esiduEsc(r.label)}.</strong> Klik kotak untuk mengubah jawaban siswa: <b>1</b> = benar (hijau), <b>0</b> = salah. Tingkat kesukaran, daya pembeda (kelompok atas/bawah 27%), dan rekomendasi dihitung otomatis.</p>
         <div class="flex flex-wrap items-center gap-2">
+            <label class="font-extrabold">Jenis Penilaian: <select onchange="esiduAnaSet('jenis', this.value)" class="border border-amber-300 rounded px-2 py-0.5 bg-white">${esiduHitDaftar(sp).map(x => `<option value="${x.k}" ${efnAnaJenis(sp, r).k === x.k ? 'selected' : ''}>${esiduEsc(x.label)}</option>`).join('')}</select></label>
             <label class="font-extrabold">Judul: <input type="text" value="${esiduEsc(A.judul)}" onchange="esiduAnaSet('judul', this.value)" class="border border-amber-300 rounded px-2 py-0.5 bg-white w-48"></label>
             <label class="font-extrabold">Jumlah butir: <input type="number" min="1" max="60" value="${A.n}" onchange="esiduAnaSet('n', this.value)" class="w-16 text-center border border-amber-300 rounded py-0.5 bg-white font-bold"></label>
             <button type="button" onclick="esiduAnaUnduh()" class="bg-white hover:bg-slate-50 border border-slate-300 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬇ Unduh Template</button>
             <label class="bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-700 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬆ Upload Jawaban (Excel)<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="esiduAnaUnggah(event)"></label>
             <button type="button" onclick="esiduAnaKosong()" class="bg-white hover:bg-red-50 border border-red-300 text-red-600 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">Kosongkan</button>
         </div></div>
-    <div class="overflow-x-auto"><table class="doc-table"><thead><tr><th class="w-10">No</th><th>Nama Siswa</th>${head}<th>Skor</th></tr></thead><tbody>${rows || `<tr><td colspan="${A.n + 3}" class="text-center">Belum ada siswa.</td></tr>`}</tbody></table></div>
-    <div id="ana-stats" class="mt-4"></div>`;
+    <div class="no-print overflow-x-auto"><table class="doc-table"><thead><tr><th class="w-10">No</th><th>Nama Siswa</th>${head}<th>Skor</th></tr></thead><tbody>${rows || `<tr><td colspan="${A.n + 3}" class="text-center">Belum ada siswa.</td></tr>`}</tbody></table></div>
+    <div id="ana-stats" class="no-print mt-4"></div><div id="ana-cetak" class="efn-cetak"></div>`;
+}
+function efnAnaJenis(sp, r) { const l = esiduHitDaftar(sp), A = esiduAnaData(r); return l.find(x => x.k === A.jenis) || l[0]; }
+// Lembar analisis PG: satu halaman A4 potret, ukuran kolom dan baris mengikuti jumlah butir dan siswa
+function efnAnaCetak(r, H) {
+    const box = document.getElementById('ana-cetak'); if (!box) return;
+    const sp = getActiveSpace(), A = H.A, n = H.n;
+    const lebar = 190, wNo = 6, wNama = 34, wSkor = 9, wB = (lebar - wNo - wNama - wSkor) / n;
+    const tinggi = Math.min(5, 228 / (H.N + 6));
+    const fs = Math.min(2.6, wB * 0.6, tinggi * 0.68).toFixed(2), fsN = Math.min(2.6, tinggi * 0.68).toFixed(2);
+    const td = (t, gaya) => `<td style="border:0.2mm solid #555;padding:0;height:${tinggi}mm;line-height:1;text-align:center;overflow:hidden;white-space:nowrap;${gaya || ''}">${t}</td>`;
+    const nama = t => td(esiduEsc(t), `text-align:left;padding-left:1mm;font-size:${fsN}mm`);
+    const baris = (label, isi) => `<tr style="font-weight:700">${td('')}${nama(label)}${H.butir.map(b => td(isi(b))).join('')}${td('')}</tr>`;
+    box.innerHTML = `<div style="font-size:3.2mm;margin-bottom:2mm;line-height:1.35"><b>ANALISIS SOAL PILIHAN GANDA — ${esiduEsc(efnAnaJenis(sp, r).label)}</b><br>${esiduEsc(A.judul)} · ${esiduEsc(r.label)} · ${H.N} siswa · ${n} butir · KR-20: ${H.kr.toFixed(2)}<br>Guru: ${esiduEsc(sp.profile.nama)}</div>
+    <table style="table-layout:fixed;width:100%;border-collapse:collapse;font-size:${fs}mm;color:#000">
+    <colgroup><col style="width:${wNo / lebar * 100}%"><col style="width:${wNama / lebar * 100}%">${`<col style="width:${wB / lebar * 100}%">`.repeat(n)}<col style="width:${wSkor / lebar * 100}%"></colgroup>
+    <tr style="font-weight:700">${td('No')}${td('Nama Siswa')}${H.butir.map(b => td(b.no)).join('')}${td('Skor')}</tr>
+    ${r.students.map((s, i) => { const d = A.data[s.id] || []; return `<tr>${td(i + 1)}${nama(s.name)}${H.butir.map((b, j) => td(d[j] ? 1 : 0)).join('')}${td(H.tot[i])}</tr>`; }).join('')}
+    ${baris('Jumlah benar', b => b.b)}${baris('Kesukaran (%)', b => Math.round(b.p * 100))}${baris('Daya beda (%)', b => Math.round(b.d * 100))}${baris('Rekomendasi', b => String(b.rek).startsWith('Dipertahankan') ? 'P' : b.rek === 'Direvisi' ? 'R' : 'B')}
+    </table><p style="font-size:2.4mm;margin-top:1.5mm">Rekomendasi: P = dipertahankan, R = direvisi, B = dibuang. Kesukaran: &lt;30 sukar, 30–70 sedang, &gt;70 mudah.</p>`;
 }
 function esiduAnaStat() {
     const r = getActiveRombel(), h = esiduAnaHitung(r), box = document.getElementById('ana-stats'); if (!box) return;
@@ -10466,6 +10491,7 @@ function esiduAnaStat() {
     const warna = { Sukar: 'text-red-600', Sedang: 'text-mint', Mudah: 'text-amber-600' };
     const bgKes = { Sukar: '#fee2e2', Sedang: '#dcfce7', Mudah: '#fef3c7' }, bgDp = { 'Sangat Baik': '#bbf7d0', Baik: '#dcfce7', Cukup: '#fef9c3', Jelek: '#fee2e2' };
     const bgRek = t => t.startsWith('Dipertahankan') ? '#dcfce7' : t === 'Direvisi' ? '#fef9c3' : '#fee2e2';
+    efnAnaCetak(r, h);
     box.innerHTML = `<p class="text-xs text-navy mb-2"><b>${h.N}</b> siswa • kelompok atas/bawah masing-masing <b>${h.k}</b> siswa • Reliabilitas (KR-20): <b>${h.kr.toFixed(2)}</b> (${klas})</p>
     <div class="overflow-x-auto"><table class="doc-table"><thead><tr><th>Butir</th><th>Benar</th><th>Tingkat Kesukaran (p)</th><th>Kategori</th><th>Daya Pembeda (D)</th><th>Kategori</th><th>Rekomendasi</th></tr></thead><tbody>
     ${h.butir.map(b => `<tr><td class="text-center font-bold">${b.no}</td><td class="text-center">${b.b}/${h.N}</td><td class="text-center">${b.p.toFixed(2)}</td><td class="text-center font-bold ${warna[b.kes]}" style="background:${bgKes[b.kes]}">${b.kes}</td><td class="text-center" style="background:#f5f3ff">${b.d.toFixed(2)}</td><td class="text-center" style="background:${bgDp[b.dp]}">${b.dp}</td><td class="text-xs font-bold" style="background:${bgRek(b.rek)}">${b.rek}</td></tr>`).join('')}
@@ -10481,7 +10507,7 @@ function esiduAnaToggle(sid, j) {
 }
 function esiduAnaSet(k, v) {
     const A = esiduAnaData(getActiveRombel());
-    if (k === 'n') A.n = Math.max(1, Math.min(60, Number(v) || 20)); else A.judul = String(v).trim() || 'Analisis Soal';
+    if (k === 'jenis') A.jenis = v; else if (k === 'n') A.n = Math.max(1, Math.min(60, Number(v) || 20)); else A.judul = String(v).trim() || 'Analisis Soal';
     persist(); renderWorkspace('katrol-nilai');
 }
 function esiduAnaKosong() { if (!confirm('Kosongkan semua jawaban analisis soal kelas ini?')) return; getActiveRombel().analisis.data = {}; persist(); renderWorkspace('katrol-nilai'); }
