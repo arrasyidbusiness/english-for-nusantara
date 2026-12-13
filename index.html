@@ -1846,8 +1846,8 @@
             const remedial = Number(s[`remedial${semKey}`] || 0);
             const katrol = Number(s[`katrol${semKey}`] || 0);
             const start = remedial > 0 ? remedial : base;
-            const applied = remedial > 0 || katrol > 0;
-            return { base, remedial, katrol, applied, final: Math.min(100, start + katrol) };
+            const applied = remedial > 0 || katrol !== 0;
+            return { base, remedial, katrol, applied, final: Math.max(0, Math.min(100, start + katrol)) };
         }
 
         function ensureXlsx() {
@@ -6440,8 +6440,8 @@ function pdfJadwalGuru(grid, kode) {
                                         <th class="w-16">SAS</th>
                                         <th class="w-16" title="Nilai TKA tidak dihitung ke Nilai Akhir">TKA*</th>
                                         <th class="w-20" title="Skor ujian Remedial (terisi otomatis dari ujian siswa, dapat diubah manual). Jika terisi, Nilai Akhir mengikuti hasil remedial.">Remedial</th>
-                                        <th class="no-print w-20" title="Tambahan nilai (katrol) yang diisi manual oleh guru, ditambahkan ke hasil remedial.">Katrol (+)</th>
-                                        <th class="w-20">NA/Raport</th>
+                                        <th class="no-print w-20" title="Isi 5 untuk menambah nilai, -5 untuk mengurangi.">Katrol<br>(+/−)</th>
+                                        <th class="w-24" style="white-space:nowrap;line-height:1.3">Nilai Akhir<br>Raport</th>
                                         <th class="w-28">Ket. KKTP (${kktp})</th>
                                     </tr>
                                 </thead>
@@ -6485,9 +6485,9 @@ function pdfJadwalGuru(grid, kode) {
                                                         class="w-12 text-center border rounded py-0.5 ${remedial > 0 ? 'border-amber-400 bg-amber-50 text-amber-800 font-bold' : 'border-slate-300'}">
                                                 </td>
                                                 <td class="no-print text-center">
-                                                    <input type="number" min="0" max="100" value="${fg.katrol}"
+                                                    <input type="number" min="-100" max="100" value="${fg.katrol}" title="Isi 5 untuk menambah, -5 untuk mengurangi"
                                                         onchange="updateStudentExamField(${s.id}, 'katrol${semKey}', this.value)"
-                                                        class="w-12 text-center border rounded py-0.5 ${fg.katrol > 0 ? 'border-emerald-400 bg-emerald-50 text-emerald-700 font-bold' : 'border-slate-300'}">
+                                                        class="w-12 text-center border rounded py-0.5 ${fg.katrol > 0 ? 'border-emerald-400 bg-emerald-50 text-emerald-700 font-bold' : fg.katrol < 0 ? 'border-red-400 bg-red-50 text-red-700 font-bold' : 'border-slate-300'}">
                                                 </td>
                                                 <td class="text-center font-extrabold bg-blue-50/60 ${finalVal < kktp ? 'text-red-600' : 'text-navy'}">${finalVal}</td>
                                                 <td class="text-center text-xs font-extrabold ${finalVal < kktp ? 'text-red-600' : 'text-mint'}">${finalVal < kktp ? 'Belum Tuntas' : (fg.applied ? 'Tuntas (Remedial)' : 'Tuntas')}${fg.applied ? `<span class="block text-[10px] ${finalVal >= kktp ? 'text-emerald-700' : 'text-amber-700'} font-bold mt-0.5">Nilai awal ${fg.base}${remedial > 0 ? ` • Remedial ${remedial}` : ''}${fg.katrol > 0 ? `<span class="no-print"> • Katrol +${fg.katrol}</span>` : ''}</span>` : ''}${vio.total ? `<span class="block text-[10px] text-amber-700 font-bold mt-0.5 cursor-help" title="${vio.detail}">⚠ Pelanggaran ujian: ${vio.total}x</span>` : ''}</td>
@@ -7043,7 +7043,7 @@ function pdfJadwalGuru(grid, kode) {
             const r = getActiveRombel();
             const st = r.students.find(s => s.id === studentId);
             if (st) {
-                st[field] = Math.max(0, Math.min(100, Number(val) || 0));
+                st[field] = Math.max(field.startsWith('katrol') ? -100 : 0, Math.min(100, Number(val) || 0));
                 touchField(st, field);
                 persist();
                 renderWorkspace('daftar-nilai');
@@ -7699,10 +7699,10 @@ function pdfJadwalGuru(grid, kode) {
                             <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
                                 <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">STS ${sem}</p><p class="font-extrabold text-navy">${stsOk ? Number(st[`sts${sem}`]) : 'belum'}</p></div>
                                 <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">SAS ${sem}</p><p class="font-extrabold text-navy">${sasOk ? Number(st[`sas${sem}`]) : 'belum'}</p></div>
-                                <div class="rounded-xl p-2" style="background:${tuntas ? '#00e676' : '#e11d2e'};color:${tuntas ? '#06281a' : '#ffffff'};border:2px solid ${tuntas ? '#00a152' : '#9f1020'};-webkit-print-color-adjust:exact;print-color-adjust:exact"><p class="font-extrabold">NA / Raport</p><p class="font-extrabold text-2xl leading-tight">${fg.final}</p><p class="text-[10px] font-extrabold uppercase">${tuntas ? 'Tuntas' : 'Belum Tuntas'}${lengkap ? '' : ' (sementara)'}</p></div>
+                                <div class="rounded-xl p-2" style="background:${tuntas ? '#00e676' : '#e11d2e'};color:${tuntas ? '#06281a' : '#ffffff'};border:2px solid ${tuntas ? '#00a152' : '#9f1020'};-webkit-print-color-adjust:exact;print-color-adjust:exact"><p class="font-extrabold leading-tight" style="white-space:nowrap">Nilai Akhir<br>Raport</p><p class="font-extrabold text-2xl leading-tight">${fg.final}</p><p class="text-[10px] font-extrabold uppercase">${tuntas ? 'Tuntas' : 'Belum Tuntas'}${lengkap ? '' : ' (sementara)'}</p></div>
                                 <div class="col-span-3 bg-emerald-50 border border-emerald-200 rounded-xl p-2"><p class="text-slate-500">Deskripsi capaian TP</p>${deskripsiTpSiswa(sp, st, r, sem, kktp)}</div>
                                 ${remedial > 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Remedial ${sem}</p><p class="font-extrabold text-amber-800">${remedial}</p></div>` : ''}
-                                ${katrol > 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Katrol ${sem}</p><p class="font-extrabold text-amber-800">+${katrol}</p></div>` : ''}
+                                ${katrol !== 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Katrol ${sem}</p><p class="font-extrabold text-amber-800">${katrol > 0 ? '+' : ''}${katrol}</p></div>` : ''}
                             </div>
                             ${ujianSem.length ? `<div class="text-xs"><p class="font-extrabold text-navy mb-1">Ujian yang sudah dikerjakan</p><ul class="space-y-0.5">${ujianSem.map(([k, v]) => `<li>${escEd(raportNamaUjian(k))}: <strong>${v}</strong></li>`).join('')}</ul></div>` : ''}
                             ${lkpd.length ? `<div class="text-xs"><p class="font-extrabold text-navy mb-1">LKPD</p><ul class="space-y-0.5">${lkpd.map(([code, sub]) => `<li>${escEd(code)}: ${sub.score === null || sub.score === undefined ? '<span class="text-slate-500">menunggu penilaian guru</span>' : `<strong>${sub.score}</strong>`}</li>`).join('')}</ul></div>` : ''}
@@ -9036,6 +9036,7 @@ function pdfJadwalGuru(grid, kode) {
                             if (!localSp.rombels[rId]) {
                                 localSp.rombels[rId] = cloudR;
                             } else {
+                                efnGabungData(localSp.rombels[rId], cloudR);
                                 const localList = localSp.rombels[rId].students || [];
                                 (cloudR.students || []).forEach(cs => {
                                     const existingIdx = localList.findIndex(ls => normalizeStr(ls.name) === normalizeStr(cs.name));
@@ -9093,6 +9094,7 @@ function pdfJadwalGuru(grid, kode) {
                             if (!localSp.rombels[rId]) {
                                 localSp.rombels[rId] = cloudR;
                             } else {
+                                efnGabungData(localSp.rombels[rId], cloudR);
                                 const localList = localSp.rombels[rId].students || [];
                                 (cloudR.students || []).forEach(cs => {
                                     const existingIdx = localList.findIndex(ls => normalizeStr(ls.name) === normalizeStr(cs.name));
@@ -10455,7 +10457,7 @@ function esiduAnaPgHtml(sp, r) {
     return `<div class="no-print bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs text-navy space-y-2">
         <p><strong>Analisis Soal — ${esiduEsc(r.label)}.</strong> Klik kotak untuk mengubah jawaban siswa: <b>1</b> = benar (hijau), <b>0</b> = salah. Tingkat kesukaran, daya pembeda (kelompok atas/bawah 27%), dan rekomendasi dihitung otomatis.</p>
         <div class="flex flex-wrap items-center gap-2">
-            <label class="font-extrabold">Jenis Penilaian: <select onchange="esiduAnaSet('jenis', this.value)" class="border border-amber-300 rounded px-2 py-0.5 bg-white">${esiduHitDaftar(sp).map(x => `<option value="${x.k}" ${efnAnaJenis(sp, r).k === x.k ? 'selected' : ''}>${esiduEsc(x.label)}</option>`).join('')}</select></label>
+            <label class="font-extrabold">Jenis Penilaian: <select onchange="esiduAnaSet('jenis', this.value)" class="border border-amber-300 rounded px-2 py-0.5 bg-white">${esiduHitDaftar(sp).map(x => `<option value="${x.k}" ${efnAnaJenis(sp, r).k === x.k ? 'selected' : ''}>${esiduEsc(x.label)}${Object.keys(r.analisis?.per?.[x.k]?.data || {}).length ? ' ✓ terisi' : ''}</option>`).join('')}</select></label>
             <label class="font-extrabold">Judul: <input type="text" value="${esiduEsc(A.judul)}" onchange="esiduAnaSet('judul', this.value)" class="border border-amber-300 rounded px-2 py-0.5 bg-white w-48"></label>
             <label class="font-extrabold">Jumlah butir: <input type="number" min="1" max="60" value="${A.n}" onchange="esiduAnaSet('n', this.value)" class="w-16 text-center border border-amber-300 rounded py-0.5 bg-white font-bold"></label>
             <button type="button" onclick="esiduAnaUnduh()" class="bg-white hover:bg-slate-50 border border-slate-300 font-extrabold px-3 py-1.5 rounded-xl cursor-pointer">⬇ Unduh Template</button>
@@ -10507,10 +10509,10 @@ function esiduAnaToggle(sid, j) {
 }
 function esiduAnaSet(k, v) {
     const A = esiduAnaData(getActiveRombel());
-    if (k === 'jenis') A.jenis = v; else if (k === 'n') A.n = Math.max(1, Math.min(60, Number(v) || 20)); else A.judul = String(v).trim() || 'Analisis Soal';
+    if (k === 'jenis') getActiveRombel().analisis.jenis = v; else if (k === 'n') A.n = Math.max(1, Math.min(60, Number(v) || 20)); else A.judul = String(v).trim() || 'Analisis Soal';
     persist(); renderWorkspace('katrol-nilai');
 }
-function esiduAnaKosong() { if (!confirm('Kosongkan semua jawaban analisis soal kelas ini?')) return; getActiveRombel().analisis.data = {}; persist(); renderWorkspace('katrol-nilai'); }
+function esiduAnaKosong() { if (!confirm('Kosongkan semua jawaban analisis soal kelas ini?')) return; esiduAnaData(getActiveRombel()).data = {}; persist(); renderWorkspace('katrol-nilai'); }
 function esiduAnaUnduh() {
     const r = getActiveRombel(), A = esiduAnaData(r);
     const head = ['NISN', 'Nama'].concat(Array.from({ length: A.n }, (_, j) => 'S' + (j + 1)));
@@ -10538,7 +10540,7 @@ function esiduAnaUnggah(ev) {
 
 function esiduKatrolManual(sid, v) {
     const sp = getActiveSpace(), r = getActiveRombel(sp), s = r.students.find(x => x.id === sid), f = 'katrol' + esiduSemKey(sp);
-    if (!s) return; s[f] = Math.max(0, Math.min(100, Number(v) || 0)); touchField(s, f); persist(); renderWorkspace('katrol-nilai');
+    if (!s) return; s[f] = Math.max(-100, Math.min(100, Number(v) || 0)); touchField(s, f); persist(); renderWorkspace('katrol-nilai');
 }
 
 /* ---- Analisis Soal: sub tab Pilihan Ganda | Esai ---- */
@@ -11053,6 +11055,54 @@ function efnSegarkanSiswa() {
 ['focus', 'online'].forEach(n => window.addEventListener(n, efnSegarkanSiswa));
 document.addEventListener('visibilitychange', efnSegarkanSiswa);
 window.addEventListener('online', () => { if (state.auth.role === 'teacher') refreshTeacherFromCloud(false); });
+</script>
+<script>
+function efnKosong(k, v) {
+    if (!v) return true;
+    if (k === 'erapor') return !v.rows;
+    if (k === 'hitung') return !Object.keys(v.data || {}).length;
+    const isi = a => a && (Object.keys(a.data || {}).length || Object.keys((a.es && a.es.data) || {}).length);
+    return !isi(v) && !Object.values(v.per || {}).some(isi);
+}
+// Salin data olahan dari "lain" ke "r" bila lebih baru, atau bila "r" belum pernah diisi
+function efnGabungData(r, lain) {
+    ['erapor', 'hitung', 'analisis'].forEach(function (k) {
+        if (!lain || !lain[k]) return;
+        const a = (r._at && r._at[k]) || 0, b = (lain._at && lain._at[k]) || 0;
+        if (!r[k] || b > a || (a <= 1 && efnKosong(k, r[k]) && !efnKosong(k, lain[k]))) {
+            r[k] = lain[k]; r._at = Object.assign({}, r._at); r._at[k] = b;
+            if (r._sig) delete r._sig[k];
+        }
+    });
+}
+
+// Analisis soal disimpan terpisah untuk tiap TP / STS / ASAS
+function esiduAnaData(r) {
+    const daftar = esiduHitDaftar(getActiveSpace());
+    let A = r.analisis;
+    if (!A || !A.per) {
+        const lama = A, k = (lama && lama.jenis) || daftar[0]?.k || 'UH';
+        A = r.analisis = { jenis: k, per: {} };
+        if (lama) { lama.jenis = k; A.per[k] = lama; }
+    }
+    const k = daftar.some(x => x.k === A.jenis) ? A.jenis : (daftar[0]?.k || 'UH');
+    if (!A.per[k]) A.per[k] = { judul: 'Analisis Soal', n: 20, data: {}, jenis: k };
+    A.per[k].jenis = k;
+    return A.per[k];
+}
+function efnCapData() {
+    Object.values(state.teacherSpaces || {}).forEach(sp => Object.values(sp.rombels || {}).forEach(r => ['erapor', 'hitung', 'analisis'].forEach(k => {
+        if (!r[k]) return;
+        const s = JSON.stringify(r[k]);
+        let n = s.length; for (let i = 0; i < s.length; i += 7) n = (n * 31 + s.charCodeAt(i)) | 0;
+        r._sig = r._sig || {}; r._at = r._at || {};
+        if (r._sig[k] === undefined) { if (!r._at[k]) r._at[k] = efnKosong(k, r[k]) ? 0 : 1; }
+        else if (r._sig[k] !== n) r._at[k] = Date.now();
+        r._sig[k] = n;
+    })));
+}
+const efnPersistAsli = window.persist;
+window.persist = function () { try { efnCapData(); } catch (e) {} return efnPersistAsli.apply(this, arguments); };
 </script>
 </body>
 </html>
