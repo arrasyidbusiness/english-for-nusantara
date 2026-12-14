@@ -6448,7 +6448,7 @@ function pdfJadwalGuru(grid, kode) {
                                 <tbody>
                                     ${r.students.map((s, idx) => {
                                         const semKey = sp.activeSemester === '2' ? '2' : '1';
-                                        const tpVals = getFilteredTps(sp, r.grade, semKey).map(t => Number(s.scores?.[t.code] ?? 0));
+                                        const tpVals = filteredTps.map(t => Number(s.scores?.[t.code] ?? 0));
                                         const avgTp = tpVals.length ? tpVals.reduce((a, b) => a + b, 0) / tpVals.length : 0;
                                         const sts = Number(s[`sts${semKey}`] || 0);
                                         const sas = Number(s[`sas${semKey}`] || 0);
@@ -9502,7 +9502,6 @@ function pdfJadwalGuru(grid, kode) {
                 ensureNotifLoaded();
                 const info = getLoggedStudent();
                 const before = studentSnapshot();
-                const nilaiSebelum = JSON.stringify(info.st);
                 const editSebelum = JSON.stringify(info.sp.interaktifEdits || {});
                 await pullClassByCodeFromCloud(info.r.classCode, info.st.name);
                 if (examIsRunning()) return;
@@ -9514,8 +9513,6 @@ function pdfJadwalGuru(grid, kode) {
                     }
                 }
                 const items = diffStudentSnapshots(before, studentSnapshot());
-                // Rapor Saya selalu digambar ulang bila nilai berubah (termasuk katrol minus atau kembali 0)
-                if (!items.length && state.studentUI.tab === 'nilai' && JSON.stringify(infoBaru.st) !== nilaiSebelum) renderStudentPortal();
                 if (items.length) {
                     pushNotifs(items);
                     const ae = document.activeElement;
