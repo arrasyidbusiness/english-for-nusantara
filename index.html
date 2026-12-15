@@ -2837,6 +2837,7 @@
                         });
                         imported++;
                     });
+                    if (imported) ex.updatedAt = Date.now();
                     e.target.value = '';
                     persist();
                     renderWorkspace(modId);
@@ -6984,10 +6985,20 @@ function pdfJadwalGuru(grid, kode) {
             }
         }
 
+        // Bank soal digabung per paket: versi yang paling baru diubah yang dipakai
+        function gabungUjian(lokal, server) {
+            const hasil = Object.assign({}, lokal || {});
+            Object.entries(server || {}).forEach(([k, ex]) => {
+                if (!hasil[k] || (ex.updatedAt || 0) >= (hasil[k].updatedAt || 0)) hasil[k] = ex;
+            });
+            return hasil;
+        }
+
         function toggleExamPublish(examKey, isPub, modId) {
             const sp = getActiveSpace();
             if (sp.exams[examKey]) {
                 sp.exams[examKey].published = isPub;
+                sp.exams[examKey].updatedAt = Date.now();
                 persist();
                 showToast(isPub ? `${examKey} diaktifkan untuk siswa.` : `${examKey} disembunyikan dari siswa.`);
             }
@@ -7005,6 +7016,7 @@ function pdfJadwalGuru(grid, kode) {
             ];
             const ans = Number(document.getElementById('new-eq-ans').value);
             sp.exams[examKey].questions.push({ q, options, ans });
+            sp.exams[examKey].updatedAt = Date.now();
             persist();
             renderWorkspace(modId);
             showToast('Butir soal ditambahkan!');
@@ -7013,6 +7025,7 @@ function pdfJadwalGuru(grid, kode) {
         function deleteExamQuestion(examKey, qIdx, modId) {
             const sp = getActiveSpace();
             sp.exams[examKey].questions.splice(qIdx, 1);
+            sp.exams[examKey].updatedAt = Date.now();
             persist();
             renderWorkspace(modId);
             showToast('Soal dihapus.');
@@ -9063,7 +9076,7 @@ function pdfJadwalGuru(grid, kode) {
                                 });
                             }
                         });
-                        if (json.teacherSpace.exams) localSp.exams = json.teacherSpace.exams;
+                        if (json.teacherSpace.exams) localSp.exams = gabungUjian(localSp.exams, json.teacherSpace.exams);
                         if (json.teacherSpace.uploadedResources?.length) localSp.uploadedResources = json.teacherSpace.uploadedResources;
                     }
                     ensureTkaBanksInSpace(state.teacherSpaces[normEmail]);
@@ -9122,7 +9135,7 @@ function pdfJadwalGuru(grid, kode) {
                                 });
                             }
                         });
-                        if (json.teacherSpace.exams) localSp.exams = json.teacherSpace.exams;
+                        if (json.teacherSpace.exams) localSp.exams = gabungUjian(localSp.exams, json.teacherSpace.exams);
                         if (json.teacherSpace.uploadedResources) localSp.uploadedResources = json.teacherSpace.uploadedResources;
                         if (json.teacherSpace.curriculum) localSp.curriculum = json.teacherSpace.curriculum;
                         if (json.teacherSpace.interaktifEdits) localSp.interaktifEdits = json.teacherSpace.interaktifEdits;
@@ -9269,6 +9282,7 @@ function pdfJadwalGuru(grid, kode) {
                     const parsed = JSON.parse(ev.target.result);
                     if (parsed && parsed.rombels) {
                         ensureTkaBanksInSpace(parsed);
+                        Object.values(parsed.exams || {}).forEach(ex => { ex.updatedAt = Date.now(); });
                         terapkanTombstoneSiswa(parsed, state.teacherSpaces[state.auth.teacherKey]?.siswaHapus);
                         state.teacherSpaces[state.auth.teacherKey] = parsed;
                         persist(true);
