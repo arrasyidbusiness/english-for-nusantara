@@ -2540,6 +2540,12 @@
                         <p class="text-[11px] text-slate-500">Nomor Fonnte harus sudah menjadi anggota grup. ID grup akan diingat untuk kelas ini.</p>
                     </div>
                     <div class="space-y-1.5">
+                        <label class="block font-extrabold text-navy">Wali kelas (ikut menerima salinan)</label>
+                        <input id="recap-walas-nama" type="text" value="${String(r.walasNama || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" placeholder="Nama wali kelas" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 bg-white">
+                        <input id="recap-walas-wa" type="tel" value="${String(r.walasWa || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" placeholder="No. WA wali kelas, contoh: 081234567890" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 bg-white">
+                        <p class="text-[11px] text-slate-500">Diingat untuk kelas ini. Kosongkan nomor bila hanya ingin mengirim ke grup.</p>
+                    </div>
+                    <div class="space-y-1.5">
                         <label class="block font-extrabold text-navy">Isi rekap</label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="ringkas" checked onchange="recapRefresh()"> Ringkasan kelas (rata-rata, tertinggi, terendah, jumlah tuntas) — <b>disarankan</b></label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="siswa" onchange="recapRefresh()"> Daftar nilai akhir per siswa (nama + nilai)</label>
@@ -2598,20 +2604,29 @@
                 showToast('Centang persetujuan terlebih dahulu untuk mengirim nilai per siswa.');
                 return;
             }
-            if (!confirm(`Kirim rekap nilai ${r.label} ke grup sekarang?`)) return;
+            const walasNama = document.getElementById('recap-walas-nama').value.trim();
+            const walas = document.getElementById('recap-walas-wa').value.trim();
+            const digitWalas = walas.replace(/\D/g, '');
+            if (walas && (digitWalas.length < 9 || digitWalas.length > 15)) { showToast('Nomor WA wali kelas tidak valid.'); return; }
+            if (!confirm(`Kirim rekap nilai ${r.label} ke grup${walas ? ' dan wali kelas' : ''} sekarang?`)) return;
             r.waGroup = gid;
+            r.walasNama = walasNama;
+            r.walasWa = walas;
+            let walasGagal = '';
             persist();
             const chunks = splitRecapChunks(text);
             showToast(chunks.length > 1 ? `Mengirim rekap (${chunks.length} bagian)...` : 'Mengirim rekap ke grup...');
             try {
                 for (let i = 0; i < chunks.length; i++) {
-                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i] });
+                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i], walas, walasNama });
                     if (json.status !== 'ok') {
                         showToast(`Gagal pada bagian ${i + 1}/${chunks.length}: ` + (json.message || 'periksa token & izin'));
                         return;
                     }
+                    if (walas && json.walas !== 'ok') walasGagal = json.walasDetail || 'Apps Script belum di-deploy ulang';
                 }
-                showToast(chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian).` : 'Rekap nilai terkirim ke grup.');
+                if (walasGagal) { showToast('Terkirim ke grup, tetapi gagal ke wali kelas: ' + walasGagal); return; }
+                showToast(walas ? 'Rekap nilai terkirim ke grup dan wali kelas.' : (chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian).` : 'Rekap nilai terkirim ke grup.'));
                 document.getElementById('recap-modal')?.remove();
             } catch (err) {
                 showToast('Gagal menghubungi Apps Script: ' + err.message);
