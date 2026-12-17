@@ -1054,6 +1054,7 @@
             { id: 'daftar-nilai', title: 'Daftar Nilai', featured: false },
             { id: 'katrol-nilai', title: 'Penilaian Dan Analisis', featured: true },
             { id: 'presensi', title: 'Presensi (30 Pertemuan)', featured: false },
+            { id: 'premium', title: 'Siswa Premium', featured: false },
             { id: 'jurnal-mengajar', title: 'Jurnal Mengajar', featured: false },
             { id: 'rekap-rapor', title: 'Rekap Nilai Rapor', featured: true },
             { id: 'paket-supervisi', title: 'Paket Supervisi + Template', featured: true }
@@ -1614,7 +1615,7 @@
                 },
                 adminTab: 'teachers',
                 studentUI: {
-                    tab: 'materi',
+                    tab: 'beranda',
                     activeChapterCode: '',
                     showIndo: false,
                     fcIndex: 0,
@@ -2540,12 +2541,6 @@
                         <p class="text-[11px] text-slate-500">Nomor Fonnte harus sudah menjadi anggota grup. ID grup akan diingat untuk kelas ini.</p>
                     </div>
                     <div class="space-y-1.5">
-                        <label class="block font-extrabold text-navy">Wali kelas (ikut menerima salinan)</label>
-                        <input id="recap-walas-nama" type="text" value="${String(r.walasNama || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" placeholder="Nama wali kelas" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 bg-white">
-                        <input id="recap-walas-wa" type="tel" value="${String(r.walasWa || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" placeholder="No. WA wali kelas, contoh: 081234567890" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 bg-white">
-                        <p class="text-[11px] text-slate-500">Diingat untuk kelas ini. Kosongkan nomor bila hanya ingin mengirim ke grup.</p>
-                    </div>
-                    <div class="space-y-1.5">
                         <label class="block font-extrabold text-navy">Isi rekap</label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="ringkas" checked onchange="recapRefresh()"> Ringkasan kelas (rata-rata, tertinggi, terendah, jumlah tuntas) — <b>disarankan</b></label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="siswa" onchange="recapRefresh()"> Daftar nilai akhir per siswa (nama + nilai)</label>
@@ -2604,29 +2599,20 @@
                 showToast('Centang persetujuan terlebih dahulu untuk mengirim nilai per siswa.');
                 return;
             }
-            const walasNama = document.getElementById('recap-walas-nama').value.trim();
-            const walas = document.getElementById('recap-walas-wa').value.trim();
-            const digitWalas = walas.replace(/\D/g, '');
-            if (walas && (digitWalas.length < 9 || digitWalas.length > 15)) { showToast('Nomor WA wali kelas tidak valid.'); return; }
-            if (!confirm(`Kirim rekap nilai ${r.label} ke grup${walas ? ' dan wali kelas' : ''} sekarang?`)) return;
+            if (!confirm(`Kirim rekap nilai ${r.label} ke grup sekarang?`)) return;
             r.waGroup = gid;
-            r.walasNama = walasNama;
-            r.walasWa = walas;
-            let walasGagal = '';
             persist();
             const chunks = splitRecapChunks(text);
             showToast(chunks.length > 1 ? `Mengirim rekap (${chunks.length} bagian)...` : 'Mengirim rekap ke grup...');
             try {
                 for (let i = 0; i < chunks.length; i++) {
-                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i], walas, walasNama });
+                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i] });
                     if (json.status !== 'ok') {
                         showToast(`Gagal pada bagian ${i + 1}/${chunks.length}: ` + (json.message || 'periksa token & izin'));
                         return;
                     }
-                    if (walas && json.walas !== 'ok') walasGagal = json.walasDetail || 'Apps Script belum di-deploy ulang';
                 }
-                if (walasGagal) { showToast('Terkirim ke grup, tetapi gagal ke wali kelas: ' + walasGagal); return; }
-                showToast(walas ? 'Rekap nilai terkirim ke grup dan wali kelas.' : (chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian).` : 'Rekap nilai terkirim ke grup.'));
+                showToast(chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian).` : 'Rekap nilai terkirim ke grup.');
                 document.getElementById('recap-modal')?.remove();
             } catch (err) {
                 showToast('Gagal menghubungi Apps Script: ' + err.message);
@@ -2837,7 +2823,6 @@
                         });
                         imported++;
                     });
-                    if (imported) ex.updatedAt = Date.now();
                     e.target.value = '';
                     persist();
                     renderWorkspace(modId);
@@ -3118,7 +3103,7 @@
                 studentId: foundStudent.id,
                 rombelId: foundRombel.id
             };
-            state.studentUI.tab = 'materi';
+            state.studentUI.tab = 'beranda';
             state.studentUI.activeChapterCode = getFilteredTps(sp, foundRombel.grade, sp.activeSemester)[0]?.code || '';
             persist(true);
             renderApp();
@@ -3195,7 +3180,7 @@
                 studentId: newSt.id,
                 rombelId: targetRombel.id
             };
-            state.studentUI.tab = 'materi';
+            state.studentUI.tab = 'beranda';
             state.studentUI.activeChapterCode = getFilteredTps(sp, targetRombel.grade, sp.activeSemester)[0]?.code || '';
             persist(true);
             if (getGasUrl()) {
@@ -3215,7 +3200,7 @@
             sp.activeGrade = r.grade;
             sp.activeRombelId = r.id;
             state.auth = { role: 'student', teacherKey: demoKey, studentId: st.id, rombelId: r.id };
-            state.studentUI.tab = 'materi';
+            state.studentUI.tab = 'beranda';
             state.studentUI.activeChapterCode = getFilteredTps(sp, r.grade, sp.activeSemester)[0]?.code || '';
             persist(true);
             renderApp();
@@ -6518,7 +6503,11 @@ function pdfJadwalGuru(grid, kode) {
                     break;
                 }
 
-                case 'presensi': {
+                case 'premium': {
+                bodyEl.innerHTML = premiumGuruHtml(sp, r);
+                break;
+            }
+            case 'presensi': {
                     setTimeout(pulihkanGulirPresensi, 0);
                     bodyEl.innerHTML = `
                         <div class="no-print bg-blue-50 border border-blue-200 rounded-xl p-3 mb-3 text-xs text-navy flex flex-wrap items-center justify-between gap-2">
@@ -6985,20 +6974,10 @@ function pdfJadwalGuru(grid, kode) {
             }
         }
 
-        // Bank soal digabung per paket: versi yang paling baru diubah yang dipakai
-        function gabungUjian(lokal, server) {
-            const hasil = Object.assign({}, lokal || {});
-            Object.entries(server || {}).forEach(([k, ex]) => {
-                if (!hasil[k] || (ex.updatedAt || 0) >= (hasil[k].updatedAt || 0)) hasil[k] = ex;
-            });
-            return hasil;
-        }
-
         function toggleExamPublish(examKey, isPub, modId) {
             const sp = getActiveSpace();
             if (sp.exams[examKey]) {
                 sp.exams[examKey].published = isPub;
-                sp.exams[examKey].updatedAt = Date.now();
                 persist();
                 showToast(isPub ? `${examKey} diaktifkan untuk siswa.` : `${examKey} disembunyikan dari siswa.`);
             }
@@ -7016,7 +6995,6 @@ function pdfJadwalGuru(grid, kode) {
             ];
             const ans = Number(document.getElementById('new-eq-ans').value);
             sp.exams[examKey].questions.push({ q, options, ans });
-            sp.exams[examKey].updatedAt = Date.now();
             persist();
             renderWorkspace(modId);
             showToast('Butir soal ditambahkan!');
@@ -7025,7 +7003,6 @@ function pdfJadwalGuru(grid, kode) {
         function deleteExamQuestion(examKey, qIdx, modId) {
             const sp = getActiveSpace();
             sp.exams[examKey].questions.splice(qIdx, 1);
-            sp.exams[examKey].updatedAt = Date.now();
             persist();
             renderWorkspace(modId);
             showToast('Soal dihapus.');
@@ -7835,13 +7812,15 @@ function pdfJadwalGuru(grid, kode) {
 
             const body = document.getElementById('student-portal-body');
             body.innerHTML = `
-                <div data-st-nav class="grid grid-cols-2 sm:grid-cols-7 gap-1.5 bg-white p-1.5 rounded-2xl border border-cream-border mb-5 shadow-2xs">
-                    <button type="button" onclick="setStudentTab('materi')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'materi' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">📖 Materi Ajar</button>
+                <div data-st-nav class="grid grid-cols-2 sm:grid-cols-9 gap-1.5 bg-white p-1.5 rounded-2xl border border-cream-border mb-5 shadow-2xs">
+                    <button type="button" onclick="setStudentTab('beranda')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'beranda' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">🏠 Beranda</button>
+<button type="button" onclick="setStudentTab('materi')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'materi' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">📖 Materi Ajar</button>
                     <button type="button" onclick="setStudentTab('pustaka')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'pustaka' ? 'bg-royal text-white' : 'text-navy hover:bg-cream'}">📚 Buku Panduan</button>
                     <button type="button" onclick="setStudentTab('flashcard')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'flashcard' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">✨ Flashcard</button>
                     <button type="button" onclick="setStudentTab('interaktif')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'interaktif' ? 'bg-royal text-white' : 'text-navy hover:bg-cream'}">🎮 Interaktif</button>
                     <button type="button" onclick="setStudentTab('lkpd')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'lkpd' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">📝 Tugas LKPD</button>
                     <button type="button" onclick="setStudentTab('ujian')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'ujian' ? 'bg-royal text-white' : 'text-navy hover:bg-cream'}">⏱️ Ujian &amp; TKA</button>
+                    <button type="button" onclick="setStudentTab('premium')" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer" style="${efnPAktif(sp, st) ? 'background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;box-shadow:0 2px 8px rgba(245,158,11,.5)' : 'background:#f1f5f9;color:#94a3b8'}${ui.tab === 'premium' ? ';outline:2px solid #0b2149' : ''}">${efnPAktif(sp, st) ? '⭐' : '🔒'} Akses Siswa Premium</button>
                     <button type="button" onclick="setStudentTab('nilai'); try { refreshStudentFromCloud(); } catch (e) {}" class="py-2.5 px-2 rounded-xl text-xs font-extrabold cursor-pointer ${ui.tab === 'nilai' ? 'bg-navy text-white' : 'text-navy hover:bg-cream'}">🏆 Rapor Saya</button>
                 </div>
                 <div data-st-wa-card class="bg-green-50 border border-green-200 rounded-2xl p-3 mb-5 flex flex-wrap items-center gap-2 text-xs">
@@ -8049,6 +8028,12 @@ function pdfJadwalGuru(grid, kode) {
                 }
             } else if (ui.tab === 'interaktif') {
                 renderStudentInteraktif(contentEl, sp, r, st);
+            } else if (ui.tab === 'beranda') {
+                contentEl.innerHTML = berandaSiswaHtml(sp, st, r);
+            } else if (ui.tab === 'premium') {
+                contentEl.innerHTML = premiumSiswaHtml(sp, st, r);
+            } else if (ui.tab === 'pesanPremium') {
+                contentEl.innerHTML = pesanSiswaHtml(sp, st, r);
             } else if (ui.tab === 'nilai') {
                 contentEl.innerHTML = renderRaportSiswa(sp, st, r);
             }
@@ -8277,9 +8262,10 @@ function pdfJadwalGuru(grid, kode) {
             state.studentUI.examRunner = null;
             exitExamFullscreen();
             persist(true);
-            await pushStudentResultToCloud();
+            efnHapusUjianTersimpan();
             renderStudentPortal();
             showToast(`Ujian selesai! Nilai Anda: ${score}/100`);
+            efnKirimLatar();
         }
 
         function openResourceReader(resId) {
@@ -9076,7 +9062,7 @@ function pdfJadwalGuru(grid, kode) {
                                 });
                             }
                         });
-                        if (json.teacherSpace.exams) localSp.exams = gabungUjian(localSp.exams, json.teacherSpace.exams);
+                        if (json.teacherSpace.exams) localSp.exams = json.teacherSpace.exams;
                         if (json.teacherSpace.uploadedResources?.length) localSp.uploadedResources = json.teacherSpace.uploadedResources;
                     }
                     ensureTkaBanksInSpace(state.teacherSpaces[normEmail]);
@@ -9135,7 +9121,7 @@ function pdfJadwalGuru(grid, kode) {
                                 });
                             }
                         });
-                        if (json.teacherSpace.exams) localSp.exams = gabungUjian(localSp.exams, json.teacherSpace.exams);
+                        if (json.teacherSpace.exams) localSp.exams = json.teacherSpace.exams;
                         if (json.teacherSpace.uploadedResources) localSp.uploadedResources = json.teacherSpace.uploadedResources;
                         if (json.teacherSpace.curriculum) localSp.curriculum = json.teacherSpace.curriculum;
                         if (json.teacherSpace.interaktifEdits) localSp.interaktifEdits = json.teacherSpace.interaktifEdits;
@@ -9151,11 +9137,13 @@ function pdfJadwalGuru(grid, kode) {
         // dengan salinan lama), lalu kirim.
         async function pushStudentResultToCloud() {
             if (!getGasUrl()) return;
+            // Kirim hasil lebih dulu (cepat, data siswa kecil), baru tarik data terbaru kelas
+            const ok = await syncTeacherToCloud(true);
             try {
                 const { r, st } = getLoggedStudent();
-                await pullClassByCodeFromCloud(r.classCode, st.name);
-            } catch (e) { /* lanjut kirim walau gagal menarik */ }
-            await syncTeacherToCloud(true);
+                pullClassByCodeFromCloud(r.classCode, st.name).catch(() => {});
+            } catch (e) { /* abaikan */ }
+            return ok;
         }
 
         async function syncStudentCloud() {
@@ -9282,7 +9270,6 @@ function pdfJadwalGuru(grid, kode) {
                     const parsed = JSON.parse(ev.target.result);
                     if (parsed && parsed.rombels) {
                         ensureTkaBanksInSpace(parsed);
-                        Object.values(parsed.exams || {}).forEach(ex => { ex.updatedAt = Date.now(); });
                         terapkanTombstoneSiswa(parsed, state.teacherSpaces[state.auth.teacherKey]?.siswaHapus);
                         state.teacherSpaces[state.auth.teacherKey] = parsed;
                         persist(true);
@@ -11132,6 +11119,205 @@ function efnCapData() {
 }
 const efnPersistAsli = window.persist;
 window.persist = function () { try { efnCapData(); } catch (e) {} return efnPersistAsli.apply(this, arguments); };
+</script>
+<script>
+// ===== SISWA PREMIUM (per semester) =====
+function efnPSem(sp) { return sp.activeSemester === '2' ? '2' : '1'; }
+function efnPKey(sp) { return String((sp.profile && sp.profile.tahunAjaran) || '') + '|' + efnPSem(sp); }
+function efnPCfg(sp) { sp.premium = Object.assign({ minHadir: 90, harga: '', info: '', wa: '', akses: '' }, sp.premium || {}); return sp.premium; }
+function efnPAktif(sp, st) { const p = (st.premium || {})[efnPKey(sp)]; return p && p.aktif ? p : null; }
+function efnPCek(sp, r, st) {
+    const sem = efnPSem(sp), kktp = getKktp(sp), tps = getFilteredTps(sp, r.grade, sem);
+    const avg = tps.length ? tps.reduce((a, t) => a + Number((st.scores || {})[t.code] || 0), 0) / tps.length : 0;
+    const f = computeFinalGrade(st, sem, avg, kktp);
+    const hadir = Math.round(Array.from({ length: 30 }, (_, i) => (st.att && st.att[i]) || 'H').filter(v => v === 'H').length / 30 * 100);
+    const lengkap = Number(st['sts' + sem]) > 0 && Number(st['sas' + sem]) > 0;
+    const tanpaRemedial = f.remedial === 0 && f.base >= kktp;
+    const hadirOk = hadir >= efnPCfg(sp).minHadir;
+    return { ok: lengkap && tanpaRemedial && hadirOk, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp };
+}
+function efnPBeri(st, sp, sumber, aktif) {
+    st.premium = Object.assign({}, st.premium); st.premium[efnPKey(sp)] = { aktif: aktif, sumber: sumber, tgl: Date.now() };
+    touchField(st, 'premium');
+}
+async function efnPSimpan() { persist(true); try { await syncTeacherToCloud(true); } catch (e) {} renderWorkspace('premium'); }
+function efnPSet(k, v) { const c = efnPCfg(getActiveSpace()); c[k] = k === 'minHadir' ? Math.max(0, Math.min(100, Number(v) || 0)) : v; persist(true); }
+function efnPOtomatis() {
+    const sp = getActiveSpace(), r = getActiveRombel(sp); let n = 0;
+    r.students.forEach(st => { if (!efnPAktif(sp, st) && efnPCek(sp, r, st).ok) { efnPBeri(st, sp, 'prestasi', true); n++; } });
+    showToast(n + ' siswa ditetapkan Premium Prestasi.'); efnPSimpan();
+}
+function efnPToggle(id) {
+    const sp = getActiveSpace(), st = getActiveRombel(sp).students.find(s => s.id === id); if (!st) return;
+    efnPBeri(st, sp, 'manual', !efnPAktif(sp, st)); efnPSimpan();
+}
+function efnPProses(id, setuju) {
+    const sp = getActiveSpace(), st = getActiveRombel(sp).students.find(s => s.id === id); if (!st || !st.premiumPesanan) return;
+    if (setuju) efnPBeri(st, sp, 'pesan', true);
+    st.premiumPesanan = Object.assign({}, st.premiumPesanan, { status: setuju ? 'SELESAI' : 'DITOLAK', tgl: st.premiumPesanan.tgl });
+    touchField(st, 'premiumPesanan'); efnPSimpan();
+}
+function efnPLabel(a) { return a.sumber === 'pesan' ? 'Transfer' : a.sumber === 'cash' ? 'Cash' : a.sumber === 'prestasi' ? 'Prestasi' : 'Manual'; }
+function efnPCash(id) {
+    const sp = getActiveSpace(), st = getActiveRombel(sp).students.find(s => s.id === id); if (!st) return;
+    efnPBeri(st, sp, 'cash', true);
+    if (st.premiumPesanan && st.premiumPesanan.status === 'MENUNGGU') { st.premiumPesanan = Object.assign({}, st.premiumPesanan, { status: 'SELESAI' }); touchField(st, 'premiumPesanan'); }
+    efnPSimpan();
+}
+function premiumGuruHtml(sp, r) {
+    const c = efnPCfg(sp), e = x => esiduEsc(String(x || ''));
+    const baris = r.students.map((st, i) => {
+        const k = efnPCek(sp, r, st), a = efnPAktif(sp, st), p = st.premiumPesanan;
+        const antre = p && p.status === 'MENUNGGU' && p.sem === efnPKey(sp);
+        const tombol = antre
+            ? `<button class="rounded px-2 py-1 text-[11px] font-bold text-white" style="background:#059669" onclick="efnPProses(${st.id}, true)">✔ Beri (bukti TF sudah dicek)</button> <button class="rounded px-2 py-1 text-[11px] font-bold text-white" style="background:#dc2626" onclick="efnPProses(${st.id}, false)">Tolak</button>`
+            : a ? `<button class="border border-red-400 text-red-600 rounded px-2 py-1 text-[11px] font-bold" onclick="efnPToggle(${st.id})">Cabut</button>`
+            : `<button class="rounded px-2 py-1 text-[11px] font-bold text-white" style="background:#0ea5e9" onclick="efnPCash(${st.id})">💵 Beri (Cash)</button> <button class="border border-navy text-navy rounded px-2 py-1 text-[11px] font-bold" onclick="efnPToggle(${st.id})">Beri</button>`;
+        return `<tr style="${antre ? 'background:#fef3c7' : ''}"><td class="text-center">${i + 1}</td><td class="whitespace-nowrap font-semibold">${e(st.name)}</td>
+        <td class="text-center ${k.hadirOk ? 'text-emerald-700' : 'text-red-600'} font-bold">${k.hadir}%</td>
+        <td class="text-center ${k.tanpaRemedial ? 'text-emerald-700' : 'text-red-600'} font-bold">${k.lengkap ? (k.tanpaRemedial ? 'Tidak remedial' : 'Remedial') : 'Belum lengkap'}</td>
+        <td class="text-center font-extrabold whitespace-nowrap">${antre ? `<span style="background:#f59e0b;color:#fff;border-radius:999px;padding:2px 8px">🛒 MEMESAN</span><br><span class="text-[10px]">${e(p.code)} · cek bukti TF</span>` : a ? '⭐ ' + efnPLabel(a) : (k.ok ? '<span class="text-emerald-700">Memenuhi syarat</span>' : 'Reguler')}</td>
+        <td class="text-center">${tombol}</td></tr>`;
+    }).join('');
+    const antrean = r.students.filter(s => s.premiumPesanan && s.premiumPesanan.status === 'MENUNGGU').length;
+    return `<div class="no-print grid sm:grid-cols-2 gap-3 mb-3 text-xs">
+      <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Syarat Premium Prestasi — semester ${efnPSem(sp)}</p>
+        <label class="block">Kehadiran minimal (%) <input type="number" min="0" max="100" value="${c.minHadir}" onchange="efnPSet('minHadir', this.value)" class="border rounded px-2 py-1 w-20"></label>
+        <p class="text-slate-500">Syarat lain: tidak remedial (nilai awal ≥ KKTP) dan nilai STS &amp; SAS terisi.</p>
+        <button onclick="efnPOtomatis()" class="bg-navy text-white font-extrabold rounded-lg px-3 py-1.5">Tetapkan otomatis yang memenuhi syarat</button></div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Pemesanan Premium ${antrean ? `<span class="bg-red-500 text-white rounded-full px-2">${antrean} menunggu</span>` : ''}</p>
+        <label class="block">Harga <input value="${e(c.harga)}" onchange="efnPSet('harga', this.value)" placeholder="mis. Rp 25.000 / semester" class="border rounded px-2 py-1 w-full"></label>
+        <label class="block">Petunjuk pembayaran <textarea rows="3" onchange="efnPSet('info', this.value)" class="border rounded px-2 py-1 w-full" placeholder="Transfer ke rekening ... a.n. ... atau bayar cash ke guru">${e(c.info)}</textarea></label>
+        <label class="block">No. WhatsApp untuk kirim bukti TF <input value="${e(c.wa)}" onchange="efnPSet('wa', this.value)" placeholder="08xxxxxxxxxx" class="border rounded px-2 py-1 w-full"></label></div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3 sm:col-span-2"><p class="font-extrabold text-navy mb-1">Akses Siswa Premium (satu baris satu akses: Judul | tautan | keterangan singkat)</p>
+        <textarea rows="4" onchange="efnPSet('akses', this.value)" class="border rounded px-2 py-1 w-full" placeholder="Latihan HOTS Unit 1 | https://... | 30 soal&#10;Tryout TKA | https://...">${e(c.akses)}</textarea>
+        <p class="text-slate-500 mt-1">Kosong = siswa melihat kolom contoh bertanda "Segera hadir".</p></div></div>
+      <div class="overflow-x-auto"><table class="doc-table"><thead><tr><th>No</th><th>Nama</th><th>Hadir</th><th>Nilai</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${baris}</tbody></table></div>`;
+}
+const EFN_AKSES_DEFAULT = [['Latihan Soal HOTS', '🧠'], ['Tryout Ujian & TKA', '🎯'], ['Materi Pengayaan', '📚'], ['Video Pembahasan', '🎬'], ['Tutor Sebaya & Poin', '🤝'], ['Akses Awal Bab Berikutnya', '🚀'], ['Jalur Tanya Guru', '💬'], ['Sertifikat & Lencana', '🏅']];
+const EFN_WARNA = ['#6366f1,#8b5cf6', '#ec4899,#f43f5e', '#f59e0b,#f97316', '#10b981,#14b8a6', '#0ea5e9,#3b82f6', '#a855f7,#d946ef', '#ef4444,#f97316', '#84cc16,#22c55e'];
+function premiumSiswaHtml(sp, st, r) {
+    const c = efnPCfg(sp), e = x => esiduEsc(String(x || '')), a = efnPAktif(sp, st);
+    const baris = String(c.akses || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => x.split('|').map(s => s.trim()));
+    const item = baris.length ? baris.map((b, i) => ({ judul: b[0], url: /^https?:\/\//i.test(b[1] || '') ? b[1] : '', ket: b[2] || '', ikon: EFN_AKSES_DEFAULT[i % 8][1] })) : EFN_AKSES_DEFAULT.map(d => ({ judul: d[0], url: '', ket: 'Segera hadir', ikon: d[1] }));
+    const kartu = item.map((it, i) => {
+        const gaya = a ? `background:linear-gradient(135deg,${EFN_WARNA[i % 8].replace(',', ',')});color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.18)` : 'background:#e2e8f0;color:#94a3b8';
+        const isi = `<span style="font-size:2rem">${a ? it.ikon : '🔒'}</span><p class="font-extrabold text-sm mt-1">${e(it.judul)}</p><p class="text-[11px] opacity-90">${e(it.ket) || (it.url ? 'Ketuk untuk membuka' : '')}</p>`;
+        return a && it.url ? `<a href="${e(it.url)}" target="_blank" rel="noopener" class="rounded-2xl p-4 text-center block" style="${gaya}">${isi}</a>` : `<div class="rounded-2xl p-4 text-center" style="${gaya}">${isi}</div>`;
+    }).join('');
+    const kepala = a
+        ? `<div class="rounded-2xl p-4 mb-3 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)"><p class="font-extrabold text-lg">⭐ Akses Siswa Premium — menyala!</p><p class="text-xs">Semester ${efnPSem(sp)} • berlaku sampai akhir semester ini.</p></div>`
+        : `<div class="rounded-2xl p-4 mb-3 bg-slate-100 border-2 border-dashed border-slate-300 flex flex-wrap items-center gap-3"><div><p class="font-extrabold text-slate-600">🔒 Akses Siswa Premium — belum menyala</p><p class="text-xs text-slate-500">Menyala otomatis begitu akunmu Premium.</p></div><button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-4 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button></div>`;
+    return `${kepala}<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${kartu}</div>`;
+}
+function pesanSiswaHtml(sp, st, r) {
+    const c = efnPCfg(sp), e = x => esiduEsc(String(x || '')), k = efnPCek(sp, r, st), p = st.premiumPesanan, a = efnPAktif(sp, st);
+    const antre = p && p.status === 'MENUNGGU' && p.sem === efnPKey(sp);
+    const ceklis = (ok, t) => `<li class="${ok ? 'text-emerald-700' : 'text-red-600'} font-bold">${ok ? '✔' : '✘'} ${t}</li>`;
+    if (a) return `<div class="rounded-2xl p-4 bg-amber-50 border-2 border-amber-400 text-navy font-bold">⭐ Akunmu sudah Premium semester ini. <button onclick="setStudentTab('premium')" class="underline">Buka Akses Siswa Premium</button></div>`;
+    const wa = String(c.wa || '').replace(/\D/g, '').replace(/^0/, '62');
+    const pesanWa = antre && wa ? `<a href="https://wa.me/${wa}?text=${encodeURIComponent('Assalamualaikum Bapak/Ibu, saya ' + st.name + ' (' + r.label + '). Saya sudah membayar Premium, kode pesanan ' + p.code + '. Berikut bukti transfernya.')}" target="_blank" rel="noopener" class="inline-block mt-2 text-white font-extrabold text-sm rounded-xl px-4 py-2" style="background:#16a34a">📱 Kirim Bukti TF via WhatsApp</a>` : '';
+    return `<div class="rounded-2xl p-4 text-white mb-3" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)"><p class="font-extrabold text-lg">⭐ Pesan Premium Semester ${efnPSem(sp)}</p><p class="text-xs opacity-95">Harga: <b>${e(c.harga) || 'tanyakan ke guru'}</b></p></div>
+    <div class="grid sm:grid-cols-2 gap-3"><div class="rounded-2xl p-4 border-2" style="background:#ecfeff;border-color:#06b6d4"><p class="font-extrabold text-navy mb-1">💳 Petunjuk Pembayaran</p><p class="text-sm whitespace-pre-line">${e(c.info) || 'Guru belum mengisi petunjuk pembayaran. Tanyakan langsung ke guru.'}</p><p class="text-xs text-slate-600 mt-2">Bisa transfer (kirim bukti ke guru) atau bayar <b>cash</b> langsung ke guru.</p></div>
+    <div class="rounded-2xl p-4 border-2" style="background:#fff7ed;border-color:#fb923c"><p class="font-extrabold text-navy mb-1">📋 Langkah</p><ol class="text-sm list-decimal ml-5 space-y-0.5"><li>Tekan <b>Buat Pesanan</b> (dapat kode PRM-…).</li><li>Bayar sesuai petunjuk.</li><li>Tunjukkan bukti ke guru atau kirim lewat WhatsApp.</li><li>Guru memberi Premium, akses menyala otomatis.</li></ol></div></div>
+    <div class="rounded-2xl p-4 mt-3 bg-white border border-slate-200">${antre ? `<p class="rounded-xl p-3 text-sm font-bold" style="background:#fef3c7;color:#78350f">🛒 Pesanan <b>${e(p.code)}</b> menunggu konfirmasi guru.</p>${pesanWa}` : `${p && p.status === 'DITOLAK' && p.sem === efnPKey(sp) ? '<p class="text-red-600 text-xs font-bold mb-1">Pesanan sebelumnya ditolak guru.</p>' : ''}<button onclick="efnPesanPremium()" class="font-extrabold text-white rounded-xl px-5 py-2.5 text-sm" style="background:linear-gradient(135deg,#f59e0b,#f97316)">🛒 Buat Pesanan Premium</button>`}
+    <p class="text-xs text-slate-500 mt-3">Gratis tanpa bayar bila: <span class="font-bold">${k.lengkap && k.tanpaRemedial && k.hadirOk ? 'syarat kamu sudah terpenuhi, minta guru menetapkan.' : 'tidak remedial dan hadir minimal ' + c.minHadir + '% (kehadiranmu ' + k.hadir + '%).'}</span></p><ul class="text-sm space-y-1 mt-1">${ceklis(k.lengkap, 'Nilai STS &amp; SAS terisi')}${ceklis(k.tanpaRemedial, 'Tidak remedial')}${ceklis(k.hadirOk, 'Kehadiran ' + k.hadir + '%')}</ul></div>`;
+}
+async function efnPesanPremium() {
+    const { sp, st, r } = getLoggedStudent();
+    if (!getGasUrl() || !r) return showToast('Aplikasi belum terhubung ke server.');
+    if (!confirm('Buat pesanan Premium semester ini?')) return;
+    try {
+        const res = await fetchGas(getGasUrl(), { method: 'POST', body: JSON.stringify({ action: 'siswaPesanPremium', classCode: r.classCode, studentId: st.id, pin: st.pin, sem: efnPKey(sp) }) });
+        const j = await res.json();
+        if (j.status !== 'ok') return showToast(j.message || 'Pesanan gagal.');
+        st.premiumPesanan = j.pesanan; persist(); renderStudentPortal();
+        showToast('Pesanan dibuat. Lakukan pembayaran lalu tunggu konfirmasi guru.');
+    } catch (e) { showToast('Tidak ada koneksi. Coba lagi.'); }
+}
+// gabung data Premium saat memuat dari server (pesanan yang sudah diproses tidak ditimpa data lama)
+const efnMergeAsli = mergeStudentRecords;
+window.mergeStudentRecords = function (local, cloud) {
+    const out = efnMergeAsli(local, cloud);
+    const rank = { MENUNGGU: 0, SELESAI: 1, DITOLAK: 1 }, a = local.premiumPesanan, b = cloud.premiumPesanan;
+    if (a || b) out.premiumPesanan = !a ? b : !b ? a : (a.code === b.code ? ((rank[b.status] || 0) >= (rank[a.status] || 0) ? b : a) : ((b.tgl || 0) >= (a.tgl || 0) ? b : a));
+    const pr = Object.assign({}, local.premium); Object.keys(cloud.premium || {}).forEach(k => { if (!pr[k] || (cloud.premium[k].tgl || 0) >= (pr[k].tgl || 0)) pr[k] = cloud.premium[k]; });
+    if (Object.keys(pr).length) out.premium = pr;
+    return out;
+};
+// lencana di Rapor Saya
+const efnRaporAsli = renderRaportSiswa;
+window.renderRaportSiswa = function (sp, st, r) {
+    const a = efnPAktif(sp, st);
+    return (a ? `<div class="bg-amber-100 border border-amber-400 text-amber-900 rounded-xl px-3 py-2 mb-2 text-xs font-extrabold">👑 Siswa Premium semester ${efnPSem(sp)}</div>` : '') + efnRaporAsli(sp, st, r);
+};
+</script>
+<script>
+// ===== BERANDA / DASBOR SISWA =====
+function berandaSiswaHtml(sp, st, r) {
+    const e = x => esiduEsc(String(x || '')), prem = efnPAktif(sp, st), k = efnPCek(sp, r, st);
+    const sem = efnPSem(sp), tps = getFilteredTps(sp, r.grade, sem);
+    const avg = tps.length ? tps.reduce((a, t) => a + Number((st.scores || {})[t.code] || 0), 0) / tps.length : 0;
+    const na = computeFinalGrade(st, sem, avg, k.kktp).final, ujian = Object.keys(st.examResults || {}).length;
+    const status = prem
+        ? `<div class="rounded-2xl p-4 mb-4 text-white flex items-center gap-3" style="background:linear-gradient(135deg,#f59e0b,#f97316);box-shadow:0 4px 14px rgba(245,158,11,.4)"><span style="font-size:2.4rem;line-height:1">⭐</span><div><p class="font-extrabold text-lg leading-tight">Akun Premium</p><p class="text-xs opacity-95">Semester ${sem} • akses bonus terbuka</p></div><button onclick="setStudentTab('premium')" class="ml-auto bg-white text-amber-700 font-extrabold text-xs rounded-xl px-3 py-1.5">Buka</button></div>`
+        : `<div class="rounded-2xl p-4 mb-4 bg-white border-2 border-slate-300 flex items-center gap-3"><span style="font-size:2.4rem;line-height:1;color:#94a3b8">☆</span><div><p class="font-extrabold text-lg leading-tight text-navy">Akun Reguler</p><p class="text-xs text-slate-600">Jadi Premium: tidak remedial &amp; hadir ${efnPCfg(sp).minHadir}%, atau pesan ke guru.</p></div><button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-3 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button></div>`;
+    const tile = (judul, isi, warna) => `<div class="rounded-2xl p-3 text-center bg-white border border-slate-200"><p class="text-[11px] text-slate-500 font-bold">${judul}</p><p class="font-extrabold text-2xl ${warna}">${isi}</p></div>`;
+    const menu = [['materi', '📖', 'Materi Ajar'], ['pustaka', '📚', 'Buku Panduan'], ['flashcard', '✨', 'Flashcard'], ['interaktif', '🎮', 'Interaktif'], ['lkpd', '📝', 'Tugas LKPD'], ['ujian', '⏱️', 'Ujian & TKA'], ['premium', prem ? '⭐' : '🔒', 'Akses Siswa Premium'], ['nilai', '🏆', 'Rapor Saya']]
+        .map(m => `<button type="button" onclick="setStudentTab('${m[0]}')${m[0] === 'nilai' ? '; try { refreshStudentFromCloud(); } catch (e) {}' : ''}" class="rounded-2xl border p-4 text-center cursor-pointer" style="${m[0] === 'premium' ? (prem ? 'background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;border-color:#f59e0b' : 'background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0') : 'background:#fff;border-color:#e2e8f0'}"><span style="font-size:2rem">${m[1]}</span><p class="font-extrabold text-sm mt-1" style="${m[0] === 'premium' ? '' : 'color:#0b2149'}">${m[2]}</p></button>`).join('');
+    return `${status}<div class="grid grid-cols-3 gap-2 mb-4">${tile('Nilai Akhir', na, na >= k.kktp ? 'text-emerald-600' : 'text-red-600')}${tile('Kehadiran', k.hadir + '%', k.hadirOk ? 'text-emerald-600' : 'text-amber-600')}${tile('Ujian selesai', ujian, 'text-navy')}</div><div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${menu}</div>`;
+}
+// lencana status di kepala portal siswa
+const efnRenderSiswaAsli = renderStudentPortal;
+window.renderStudentPortal = function () {
+    const out = efnRenderSiswaAsli.apply(this, arguments);
+    try {
+        const { sp, st } = getLoggedStudent(), el = document.getElementById('st-header-name');
+        if (el) { const b = document.createElement('span'); b.style.cssText = 'margin-left:8px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;vertical-align:middle;' + (efnPAktif(sp, st) ? 'background:#fbbf24;color:#451a03' : 'background:#e2e8f0;color:#475569'); b.textContent = efnPAktif(sp, st) ? '⭐ Premium' : '☆ Reguler'; el.appendChild(b); if (!efnPAktif(sp, st)) { const t = document.createElement('button'); t.type = 'button'; t.textContent = '⭐ Jadi Premium'; t.onclick = () => setStudentTab('pesanPremium'); t.style.cssText = 'margin-left:6px;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;color:#fff;background:linear-gradient(135deg,#f59e0b,#f97316);cursor:pointer;vertical-align:middle'; el.appendChild(t); } }
+    } catch (e) {}
+    return out;
+};
+</script>
+<script>
+// ===== KETAHANAN PENGERJAAN SOAL & PENGIRIMAN =====
+// 1) Jawaban ujian yang sedang dikerjakan disimpan di perangkat, bisa dilanjutkan bila halaman tertutup/muat ulang
+function efnUjianKey() { return state.auth && state.auth.role === 'student' && state.auth.studentId != null ? 'efn_ujian_' + normalizeStr(state.auth.teacherKey) + '_' + state.auth.studentId : null; }
+function efnHapusUjianTersimpan() { try { const k = efnUjianKey(); if (k) localStorage.removeItem(k); } catch (e) {} }
+setInterval(() => {
+    try {
+        const k = efnUjianKey(), rn = state.studentUI && state.studentUI.examRunner;
+        if (k && rn) localStorage.setItem(k, JSON.stringify({ rn: { key: rn.key, answers: rn.answers, violations: rn.violations, log: rn.log }, t: Date.now() }));
+    } catch (e) {}
+}, 2500);
+function efnLanjutUjian() {
+    try {
+        const k = efnUjianKey(); if (!k || (state.studentUI && state.studentUI.examRunner)) return;
+        const raw = localStorage.getItem(k); if (!raw) return;
+        const d = JSON.parse(raw), { sp, st } = getLoggedStudent();
+        const ex = sp.exams[d.rn.key];
+        if (!ex || (st.examResults || {})[d.rn.key] !== undefined || Date.now() - d.t > 6 * 3600 * 1000 || d.rn.answers.length !== ex.questions.length) { localStorage.removeItem(k); return; }
+        if (!d.rn.answers.some(a => a !== null)) { localStorage.removeItem(k); return; }
+        if (!confirm('Ujian sebelumnya terputus. Lanjutkan dan pakai jawabanmu yang tersimpan?')) { localStorage.removeItem(k); return; }
+        state.studentUI.examRunner = d.rn; state.studentUI.tab = 'ujian'; renderStudentPortal();
+    } catch (e) {}
+}
+// 2) Hasil dikirim di latar belakang; siswa melihat status "Tersimpan" atau "Belum terkirim"
+async function efnKirimLatar() { try { await pushStudentResultToCloud(); } catch (e) {} efnChipSinkron(); if (state.auth.role === 'student' && getActiveSpace().pendingStudentPush) setTimeout(() => { try { cobaKirimUlangSiswa(); } catch (e) {} }, 8000); }
+function efnChipSinkron() {
+    if (state.auth.role !== 'student') return;
+    let el = document.getElementById('efn-sync-chip');
+    const host = document.getElementById('st-header-sub'); if (!host) return;
+    if (!el) { el = document.createElement('span'); el.id = 'efn-sync-chip'; el.style.cssText = 'display:inline-block;margin-left:8px;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px'; host.appendChild(el); }
+    const sp = getActiveSpace(), belum = !!sp.pendingStudentPush;
+    el.textContent = belum ? '⏳ Belum terkirim, dikirim otomatis' : '✔ Tersimpan' + (sp.driveSync && sp.driveSync.lastSync ? ' · ' + String(sp.driveSync.lastSync).split(' ').pop().slice(0, 5) : '');
+    el.style.background = belum ? '#fde68a' : '#bbf7d0'; el.style.color = belum ? '#78350f' : '#14532d';
+}
+const efnSyncAsli = syncTeacherToCloud;
+window.syncTeacherToCloud = async function () { const r = await efnSyncAsli.apply(this, arguments); try { efnChipSinkron(); } catch (e) {} return r; };
+const efnRenderSiswa2 = renderStudentPortal;
+window.renderStudentPortal = function () { const o = efnRenderSiswa2.apply(this, arguments); try { efnChipSinkron(); } catch (e) {} return o; };
+setTimeout(efnLanjutUjian, 2500);
+window.addEventListener('online', () => setTimeout(() => { try { cobaKirimUlangSiswa(); } catch (e) {} }, 500));
 </script>
 </body>
 </html>

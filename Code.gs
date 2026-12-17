@@ -280,6 +280,11 @@ function mergeStudent_(stored, incoming, studentSender) {
     out.completedChapters = Object.keys(set);
   }
 
+  if (!studentSender) {
+    const pp = pilihPesananPremium_(stored.premiumPesanan, incoming.premiumPesanan);
+    if (pp) out.premiumPesanan = pp;
+    if (stored.premium || incoming.premium) out.premium = gabungPremium_(stored.premium, incoming.premium);
+  }
   const ts = {};
   Object.keys(sts).forEach(k => { ts[k] = sts[k]; });
   Object.keys(its).forEach(k => { ts[k] = Math.max(ts[k] || 0, its[k] || 0); });
@@ -356,7 +361,9 @@ function mergeTeacherSpace_(stored, incoming, senderRole, studentName) {
         if (!used[normName_(p.name)]) merged.push(p);
       });
     }
-    result.rombels[rId] = Object.assign({}, studentSender ? sr : ir, { students: merged });
+    const dasar = Object.assign({}, studentSender ? sr : Object.assign({}, sr, ir));
+    if (!studentSender) efnGabungData(dasar, sr);
+    result.rombels[rId] = Object.assign({}, dasar, { students: merged });
   });
   return result;
 }
@@ -1116,7 +1123,7 @@ function doPost(e) {
     const root = getOrCreateRootFolder();
 
     // Aksi yang menulis data dikunci agar beberapa pengirim tidak saling menimpa
-    if (['syncTeacherDriveBackup', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPublicEdits', 'setPrices', 'setPermissions', 'adminSaveEdits', 'restoreBackup', 'setSchool'].indexOf(action) >= 0) {
+    if (['syncTeacherDriveBackup', 'siswaPesanPremium', 'adminSync', 'createOrder', 'confirmOrder', 'redeemToken', 'setLisensi', 'deleteTeacher', 'setPublicEdits', 'setPrices', 'setPermissions', 'adminSaveEdits', 'restoreBackup', 'setSchool'].indexOf(action) >= 0) {
       lock = LockService.getScriptLock();
       lock.waitLock(30000);
     }
@@ -1228,6 +1235,30 @@ function doPost(e) {
       });
     }
 
+    // Siswa memesan Premium (dikonfirmasi guru). Siswa tidak bisa mengaktifkan sendiri.
+    if (action === 'siswaPesanPremium') {
+      const code = String(body.classCode || '').trim().toUpperCase();
+      const reg = readJsonFile(root, 'master_registry.json', { classIndex: {} });
+      const pemilik = reg.classIndex[code];
+      if (!pemilik) return jsonResponse({ status: 'error', message: 'Kelas tidak ditemukan' });
+      const nama = 'teacher_' + pemilik.replace(/[^a-z0-9]/g, '_') + '.json';
+      const saved = readJsonFile(root, nama, null);
+      if (!saved || !saved.teacherSpace) return jsonResponse({ status: 'error', message: 'Data guru tidak ditemukan' });
+      let st = null;
+      Object.keys(saved.teacherSpace.rombels || {}).forEach(function (id) {
+        const r = saved.teacherSpace.rombels[id];
+        if (String(r.classCode || '').trim().toUpperCase() !== code) return;
+        (r.students || []).forEach(function (s) { if (String(s.id) === String(body.studentId)) st = s; });
+      });
+      if (!st || String(st.pin) !== String(body.pin)) return jsonResponse({ status: 'error', message: 'Data siswa tidak cocok' });
+      const sem = String(body.sem || '');
+      if (((st.premium || {})[sem] || {}).aktif) return jsonResponse({ status: 'error', message: 'Premium semester ini sudah aktif' });
+      if (st.premiumPesanan && st.premiumPesanan.sem === sem && st.premiumPesanan.status === 'MENUNGGU') return jsonResponse({ status: 'ok', pesanan: st.premiumPesanan });
+      st.premiumPesanan = { code: kodeAcak_('PRM'), sem: sem, status: 'MENUNGGU', tgl: Date.now(), harga: String(((saved.teacherSpace.premium || {}).harga) || '') };
+      writeJsonFile(root, nama, saved);
+      return jsonResponse({ status: 'ok', pesanan: st.premiumPesanan });
+    }
+
     // 3. Muat Kelas Berdasarkan Kode Kelas untuk Login Siswa Lintas Perangkat
     if (action === 'loadClassByCode') {
       const code = String(body.classCode || '').trim().toUpperCase();
@@ -1321,4 +1352,37 @@ function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+function efnKosong(k, v) {
+    if (!v) return true;
+    if (k === 'erapor') return !v.rows;
+    if (k === 'hitung') return !Object.keys(v.data || {}).length;
+    const isi = a => a && (Object.keys(a.data || {}).length || Object.keys((a.es && a.es.data) || {}).length);
+    return !isi(v) && !Object.values(v.per || {}).some(isi);
+}
+// Salin data olahan dari "lain" ke "r" bila lebih baru, atau bila "r" belum pernah diisi
+function efnGabungData(r, lain) {
+    ['erapor', 'hitung', 'analisis'].forEach(function (k) {
+        if (!lain || !lain[k]) return;
+        const a = (r._at && r._at[k]) || 0, b = (lain._at && lain._at[k]) || 0;
+        if (!r[k] || b > a || (a <= 1 && efnKosong(k, r[k]) && !efnKosong(k, lain[k]))) {
+            r[k] = lain[k]; r._at = Object.assign({}, r._at); r._at[k] = b;
+            if (r._sig) delete r._sig[k];
+        }
+    });
+}
+
+// Premium siswa: pesanan yang sudah diproses guru tidak boleh ditimpa data lama; status per semester dipilih yang terbaru
+function pilihPesananPremium_(a, b) {
+  if (!a) return b; if (!b) return a;
+  const rank = { MENUNGGU: 0, SELESAI: 1, DITOLAK: 1 };
+  if (a.code === b.code) return (rank[b.status] || 0) >= (rank[a.status] || 0) ? b : a;
+  return (b.tgl || 0) >= (a.tgl || 0) ? b : a;
+}
+function gabungPremium_(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.keys(b || {}).forEach(function (k) { if (!out[k] || (b[k].tgl || 0) >= (out[k].tgl || 0)) out[k] = b[k]; });
+  return out;
 }
