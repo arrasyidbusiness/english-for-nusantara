@@ -2540,6 +2540,8 @@
                         </div>
                         <input id="recap-group-id" type="text" value="${r.waGroup || ''}" placeholder="ID grup, contoh: 1203630xxxxxxxxx@g.us" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 bg-white">
                         <p class="text-[11px] text-slate-500">Nomor Fonnte harus sudah menjadi anggota grup. ID grup akan diingat untuk kelas ini.</p>
+                        <div class="grid grid-cols-2 gap-2 mt-1"><input id="recap-wali-nama" type="text" value="${esiduEsc(r.waliNama || '')}" placeholder="Nama wali kelas" class="border border-slate-300 rounded-xl px-3 py-1.5 bg-white"><input id="recap-wali-wa" type="text" value="${esiduEsc(r.waliWa || '')}" placeholder="No. WA wali kelas" class="border border-slate-300 rounded-xl px-3 py-1.5 bg-white"></div>
+                        <p class="text-[11px] text-slate-500">Wali kelas ikut menerima salinan rekap (opsional).</p>
                     </div>
                     <div class="space-y-1.5">
                         <label class="block font-extrabold text-navy">Isi rekap</label>
@@ -2602,18 +2604,21 @@
             }
             if (!confirm(`Kirim rekap nilai ${r.label} ke grup sekarang?`)) return;
             r.waGroup = gid;
-            persist();
+            const waliWa = (document.getElementById('recap-wali-wa')?.value || '').trim(), waliNama = (document.getElementById('recap-wali-nama')?.value || '').trim();
+            if (waliWa && !waNumbersValid(waliWa)) { showToast('Nomor WA wali kelas tidak valid. Contoh: 081234567890'); return; }
+            r.waliWa = waliWa; r.waliNama = waliNama;
+            persist(true);
             const chunks = splitRecapChunks(text);
             showToast(chunks.length > 1 ? `Mengirim rekap (${chunks.length} bagian)...` : 'Mengirim rekap ke grup...');
             try {
                 for (let i = 0; i < chunks.length; i++) {
-                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i] });
+                    const json = await gasWaCall({ action: 'sendWaGroup', target: gid, message: chunks[i], waliTarget: waliWa, waliNama: waliNama });
                     if (json.status !== 'ok') {
                         showToast(`Gagal pada bagian ${i + 1}/${chunks.length}: ` + (json.message || 'periksa token & izin'));
                         return;
                     }
                 }
-                showToast(chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian).` : 'Rekap nilai terkirim ke grup.');
+                showToast((chunks.length > 1 ? `Rekap nilai terkirim ke grup (${chunks.length} bagian)` : 'Rekap nilai terkirim ke grup') + (waliWa ? ' dan wali kelas.' : '.'));
                 document.getElementById('recap-modal')?.remove();
             } catch (err) {
                 showToast('Gagal menghubungi Apps Script: ' + err.message);
@@ -7714,7 +7719,7 @@ function pdfJadwalGuru(grid, kode) {
                             <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
                                 <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">STS ${sem}</p><p class="font-extrabold text-navy">${stsOk ? Number(st[`sts${sem}`]) : 'belum'}</p></div>
                                 <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">SAS ${sem}</p><p class="font-extrabold text-navy">${sasOk ? Number(st[`sas${sem}`]) : 'belum'}</p></div>
-                                <div class="rounded-xl p-2" style="background:${tuntas ? '#00e676' : '#e11d2e'};color:${tuntas ? '#06281a' : '#ffffff'};border:2px solid ${tuntas ? '#00a152' : '#9f1020'};-webkit-print-color-adjust:exact;print-color-adjust:exact"><p class="font-extrabold leading-tight" style="white-space:nowrap">Nilai Akhir<br>Raport</p><p class="font-extrabold text-2xl leading-tight">${fg.final}</p><p class="text-[10px] font-extrabold uppercase">${tuntas ? 'Tuntas' : 'Belum Tuntas'}${lengkap ? '' : ' (sementara)'}</p></div>
+                                <div class="rounded-xl p-2" style="background:${!lengkap ? '#fbbf24' : tuntas ? '#00e676' : '#e11d2e'};color:${!lengkap ? '#451a03' : tuntas ? '#06281a' : '#ffffff'};border:2px solid ${!lengkap ? '#d97706' : tuntas ? '#00a152' : '#9f1020'};-webkit-print-color-adjust:exact;print-color-adjust:exact"><p class="font-extrabold leading-tight" style="white-space:nowrap">Nilai Akhir<br>Raport</p><p class="font-extrabold text-2xl leading-tight">${fg.final}</p><p class="text-[10px] font-extrabold uppercase">${!lengkap ? 'Sementara — menunggu semua ulangan' : tuntas ? 'Tuntas' : 'Belum Tuntas'}</p></div>
                                 <div class="col-span-3 bg-emerald-50 border border-emerald-200 rounded-xl p-2"><p class="text-slate-500">Deskripsi capaian TP</p>${deskripsiTpSiswa(sp, st, r, sem, kktp)}</div>
                                 ${remedial > 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Remedial ${sem}</p><p class="font-extrabold text-amber-800">${remedial}</p></div>` : ''}
                                 ${katrol !== 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Katrol ${sem}</p><p class="font-extrabold text-amber-800">${katrol > 0 ? '+' : ''}${katrol}</p></div>` : ''}
@@ -11147,7 +11152,8 @@ function efnPCek(sp, r, st) {
     const tuntasAkhir = f.final >= kktp;
     const label = !lengkap ? 'Belum lengkap' : (f.remedial > 0 ? (tuntasAkhir ? 'Tuntas (Remedial)' : 'Belum Tuntas (Remedial)') : (f.final >= kktp ? 'Tuntas' : 'Belum Tuntas (Perlu Remedial)'));
     const rujukTuntas = efnPCfg(sp).premiumRemedial === false ? label === 'Tuntas' : label.startsWith('Tuntas');
-    return { ok: lengkap && rujukTuntas && hadirOk, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp, label, tuntas: lengkap && label.startsWith('Tuntas') };
+    const kurang = []; if (!(Number(st['sts' + sem]) > 0)) kurang.push('STS'); if (!(Number(st['sas' + sem]) > 0)) kurang.push('SAS'); const tpKosong = tps.filter(t => (st.scores || {})[t.code] === undefined).length; if (tpKosong) kurang.unshift(tpKosong + ' TP');
+    return { ok: lengkap && rujukTuntas && hadirOk, kurang, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp, label, tuntas: lengkap && label.startsWith('Tuntas') };
 }
 function efnPBeri(st, sp, sumber, aktif) {
     st.premium = Object.assign({}, st.premium); st.premium[efnPKey(sp)] = { aktif: aktif, sumber: sumber, tgl: Date.now() };
@@ -11322,7 +11328,7 @@ function berandaSiswaHtml(sp, st, r) {
     const tile = (judul, isi, warna) => `<div class="rounded-2xl p-3 text-center bg-white border border-slate-200"><p class="text-[11px] text-slate-500 font-bold">${judul}</p><p class="font-extrabold text-2xl ${warna}">${isi}</p></div>`;
     const menu = [['materi', '📖', 'Materi Ajar'], ['pustaka', '📚', 'Buku Panduan'], ['flashcard', '✨', 'Flashcard'], ['interaktif', '🎮', 'Interaktif'], ['lkpd', '📝', 'Tugas LKPD'], ['ujian', '⏱️', 'Ujian & TKA'], ['premium', prem ? '⭐' : '🔒', 'Akses Siswa Premium'], ['nilai', '🏆', 'Rapor Saya']]
         .map(m => `<button type="button" onclick="setStudentTab('${m[0]}')${m[0] === 'nilai' ? '; try { refreshStudentFromCloud(); } catch (e) {}' : ''}" class="rounded-2xl border p-4 text-center cursor-pointer" style="${m[0] === 'premium' ? (prem ? 'background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;border-color:#f59e0b' : 'background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0') : 'background:#fff;border-color:#e2e8f0'}"><span style="font-size:2rem">${m[1]}</span><p class="font-extrabold text-sm mt-1" style="${m[0] === 'premium' ? '' : 'color:#0b2149'}">${m[2]}</p></button>`).join('');
-    return `${status}<div class="grid grid-cols-3 gap-2 mb-4">${tile('Nilai Akhir', na, na >= k.kktp ? 'text-emerald-600' : 'text-red-600')}${tile('Kehadiran', k.hadir + '%', k.hadirOk ? 'text-emerald-600' : 'text-amber-600')}${tile('Ujian selesai', ujian, 'text-navy')}</div><div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${menu}</div>`;
+    return `${status}<div class="grid grid-cols-3 gap-2 mb-4">${tile('Nilai Akhir', na, !k.lengkap ? 'text-amber-600' : na >= k.kktp ? 'text-emerald-600' : 'text-red-600')}${tile('Kehadiran', k.hadir + '%', k.hadirOk ? 'text-emerald-600' : 'text-amber-600')}${tile('Ujian selesai', ujian, 'text-navy')}</div>${k.lengkap ? '' : `<p class="text-xs rounded-xl p-2 mb-3 font-bold" style="background:#fef3c7;color:#78350f">⏳ Nilai sementara. Menunggu: ${k.kurang.join(', ')}.</p>`}<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${menu}</div>`;
 }
 // lencana status di kepala portal siswa
 const efnRenderSiswaAsli = renderStudentPortal;

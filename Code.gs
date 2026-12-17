@@ -713,6 +713,7 @@ function bersihkanUntukSiswa_(space) {
   if (copy.profile) delete copy.profile.waGuru;
   Object.keys(copy.rombels || {}).forEach(function (rId) {
     delete copy.rombels[rId].waGroup;
+    delete copy.rombels[rId].waliWa;
     (copy.rombels[rId].students || []).forEach(function (st) { delete st.wa; });
   });
   return copy;
@@ -1164,6 +1165,7 @@ function doPost(e) {
         ? ((saved && saved.teacherRecord) || body.teacherRecord || null)
         : (body.teacherRecord || (saved && saved.teacherRecord) || null);
 
+      try { premiumOtomatis_(mergedSpace); } catch (e) { /* jangan menggagalkan sinkron */ }
       const lisensiSimpan = senderRole === 'student' ? teacherRecord : jagaLisensi_(teacherRecord, saved);
       const fileUrl = writeJsonFile(root, safeFileName, {
         teacherKey: email,
@@ -1317,6 +1319,10 @@ function doPost(e) {
     if (action === 'sendWaGroup') {
       if (!waKunciValid_(body)) return jsonResponse({ status: 'error', message: 'Kunci keamanan WA salah' });
       const g = waKirimGrup_(body.target, body.message);
+      if (g.ok && body.waliTarget) {
+        const wk = waKirim_(body.waliTarget, '📋 Salinan untuk Wali Kelas' + (body.waliNama ? ' ' + body.waliNama : '') + '\n\n' + body.message);
+        return jsonResponse({ status: 'ok', wali: wk.ok ? 'terkirim' : 'gagal: ' + wk.detail });
+      }
       return jsonResponse(g.ok ? { status: 'ok' } : { status: 'error', message: g.detail });
     }
 
@@ -1386,4 +1392,38 @@ function gabungPremium_(a, b) {
   const out = Object.assign({}, a || {});
   Object.keys(b || {}).forEach(function (k) { if (!out[k] || (b[k].tgl || 0) >= (out[k].tgl || 0)) out[k] = b[k]; });
   return out;
+}
+
+// Premium otomatis di server: berlaku dari perangkat mana pun (guru atau siswa). Aturannya sama dengan portal guru.
+function premiumOtomatis_(sp) {
+  const c = Object.assign({ minHadir: 90, otomatis: true, premiumRemedial: true }, sp.premium || {});
+  if (c.otomatis === false) return 0;
+  const sem = sp.activeSemester === '2' ? '2' : '1';
+  const kk = Number(sp.kktp);
+  const kktp = (sp.kktp !== undefined && sp.kktp !== '' && isFinite(kk)) ? Math.max(0, Math.min(100, kk)) : 75;
+  const key = String((sp.profile && sp.profile.tahunAjaran) || '') + '|' + sem;
+  let n = 0;
+  Object.keys(sp.rombels || {}).forEach(function (id) {
+    const r = sp.rombels[id];
+    const tps = ((sp.curriculum || {})[r.grade] || []).filter(function (t) { return String(t.sem) === sem; });
+    if (!tps.length) return;
+    (r.students || []).forEach(function (st) {
+      if ((st.premium || {})[key]) return;
+      const sts = Number(st['sts' + sem] || 0), sas = Number(st['sas' + sem] || 0);
+      if (!(sts > 0 && sas > 0)) return;
+      const avg = tps.reduce(function (a, t) { return a + Number((st.scores || {})[t.code] || 0); }, 0) / tps.length;
+      const base = Math.round(avg * 0.5 + sts * 0.25 + sas * 0.25);
+      const rem = Number(st['remedial' + sem] || 0), katrol = Number(st['katrol' + sem] || 0);
+      const akhir = Math.max(0, Math.min(100, (rem > 0 ? rem : base) + katrol));
+      const tuntas = akhir >= kktp && (c.premiumRemedial !== false || rem === 0);
+      let hadir = 0;
+      for (let i = 0; i < 30; i++) if (((st.att && st.att[i]) || 'H') === 'H') hadir++;
+      if (!tuntas || Math.round(hadir / 30 * 100) < c.minHadir) return;
+      st.premium = Object.assign({}, st.premium);
+      st.premium[key] = { aktif: true, sumber: 'prestasi', tgl: Date.now() };
+      st._ts = st._ts || {}; st._ts.premium = Date.now();
+      n++;
+    });
+  });
+  return n;
 }
