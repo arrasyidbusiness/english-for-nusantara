@@ -2463,7 +2463,7 @@
                     rem: fg.remedial,
                     tka: tka === undefined ? '-' : tka,
                     final: fg.final,
-                    ket: fg.final >= kktp ? (fg.applied ? 'Tuntas (Remedial)' : 'Tuntas') : 'Belum Tuntas',
+                    ket: fg.final >= kktp ? (fg.remedial > 0 ? 'Tuntas (Remedial)' : 'Tuntas') : 'Belum Tuntas',
                     prem: fg.final >= kktp ? (efnPAktif(sp, st) ? '⭐ Premium aktif' : '⭐ bisa akses Premium') : '🔔 segera aktifkan Akses Premium'
                 };
             });
@@ -6422,6 +6422,12 @@ function pdfJadwalGuru(grid, kode) {
                                 <input type="number" min="0" max="100" value="${kktp}" onchange="updateKktp(this.value)"
                                     class="w-16 text-center border border-amber-300 rounded py-0.5 bg-white font-bold">
                             </label>
+                            <label class="font-extrabold flex items-center gap-2" title="Nilai remedial dari ujian siswa dibatasi maksimal KKTP + bonus">
+                                Bonus remedial (maks = KKTP + bonus):
+                                <input type="number" min="0" max="25" value="${efnBonusRem(sp)}" onchange="updateBonusRemedial(this.value)"
+                                    class="w-14 text-center border border-amber-300 rounded py-0.5 bg-white font-bold">
+                                <span class="text-slate-500">→ maks ${kktp + efnBonusRem(sp)}</span>
+                            </label>
                             <span>Nilai di bawah batas ditandai <strong class="text-red-600">merah</strong> dan berstatus <strong>Belum Tuntas</strong>. Kolom <strong>Remedial</strong> terisi otomatis dari skor ujian Remedial siswa (bisa diubah manual); Nilai Akhir mengikuti hasil remedial. Kolom <strong>Katrol (+)</strong> diisi manual oleh guru dan ditambahkan ke nilai tersebut (maks. 100). <strong>Nilai TKA tidak dihitung</strong> ke Nilai Akhir.</span>
                             <button type="button" onclick="downloadGradeTemplate()" class="bg-white hover:bg-slate-50 border border-slate-300 text-navy text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">⬇ Template Nilai</button>
                             <label class="bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-700 text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">⬆ Upload Nilai (Excel)
@@ -6492,7 +6498,7 @@ function pdfJadwalGuru(grid, kode) {
                                                         class="w-12 text-center border rounded py-0.5 ${fg.katrol > 0 ? 'border-emerald-400 bg-emerald-50 text-emerald-700 font-bold' : fg.katrol < 0 ? 'border-red-400 bg-red-50 text-red-700 font-bold' : 'border-slate-300'}">
                                                 </td>
                                                 <td class="text-center font-extrabold bg-blue-50/60 ${finalVal < kktp ? 'text-red-600' : 'text-navy'}">${finalVal}</td>
-                                                <td class="text-center text-xs font-extrabold ${finalVal < kktp ? 'text-red-600' : 'text-mint'}">${finalVal < kktp ? 'Belum Tuntas' : (fg.applied ? 'Tuntas (Remedial)' : 'Tuntas')}${fg.applied ? `<span class="block text-[10px] ${finalVal >= kktp ? 'text-emerald-700' : 'text-amber-700'} font-bold mt-0.5">Nilai awal ${fg.base}${remedial > 0 ? ` • Remedial ${remedial}` : ''}${fg.katrol > 0 ? `<span class="no-print"> • Katrol +${fg.katrol}</span>` : ''}</span>` : ''}${vio.total ? `<span class="block text-[10px] text-amber-700 font-bold mt-0.5 cursor-help" title="${vio.detail}">⚠ Pelanggaran ujian: ${vio.total}x</span>` : ''}</td>
+                                                <td class="text-center text-xs font-extrabold ${finalVal < kktp ? 'text-red-600' : 'text-mint'}">${finalVal < kktp ? 'Belum Tuntas' : (remedial > 0 ? 'Tuntas (Remedial)' : 'Tuntas')}${fg.applied ? `<span class="block text-[10px] ${finalVal >= kktp ? 'text-emerald-700' : 'text-amber-700'} font-bold mt-0.5">Nilai awal ${fg.base}${remedial > 0 ? ` • Remedial ${remedial}` : ''}${fg.katrol !== 0 ? `<span class="no-print"> • Katrol ${fg.katrol > 0 ? '+' : ''}${fg.katrol}</span>` : ''}</span>` : ''}${vio.total ? `<span class="block text-[10px] text-amber-700 font-bold mt-0.5 cursor-help" title="${vio.detail}">⚠ Pelanggaran ujian: ${vio.total}x</span>` : ''}</td>
                                             </tr>
                                         `;
                                     }).join('')}
@@ -7025,6 +7031,9 @@ function pdfJadwalGuru(grid, kode) {
             renderWorkspace('daftar-nilai');
             showToast('Nilai STS & SAS kelas ini direset ke 0.');
         }
+
+        function efnBonusRem(sp = getActiveSpace()) { const v = Number(sp.bonusRemedial); return sp.bonusRemedial !== undefined && sp.bonusRemedial !== '' && Number.isFinite(v) ? Math.max(0, Math.min(25, v)) : 5; }
+        function updateBonusRemedial(val) { const sp = getActiveSpace(); sp.bonusRemedial = Math.max(0, Math.min(25, Number(val) || 0)); persist(); renderWorkspace('daftar-nilai'); }
 
         function updateKktp(val) {
             const sp = getActiveSpace();
@@ -8242,7 +8251,7 @@ function pdfJadwalGuru(grid, kode) {
             if (/^TKA-.+-R$/.test(runner.key)) {
                 // Skor ujian Remedial otomatis masuk ke kolom Remedial semester aktif
                 const remKey = `remedial${sp.activeSemester === '2' ? '2' : '1'}`;
-                st[remKey] = score;
+                st[remKey] = Math.min(score, getKktp(sp) + efnBonusRem(sp));
                 touchField(st, remKey);
             }
             recordExamViolations(st, runner);
@@ -8265,7 +8274,7 @@ function pdfJadwalGuru(grid, kode) {
             persist(true);
             efnHapusUjianTersimpan();
             renderStudentPortal();
-            showToast(`Ujian selesai! Nilai Anda: ${score}/100`);
+            showToast(`Ujian selesai! Nilai Anda: ${score}/100` + (/^TKA-.+-R$/.test(runner.key) ? ` (nilai remedial dihitung maksimal ${getKktp(sp) + efnBonusRem(sp)})` : ''));
             efnKirimLatar();
         }
 
@@ -11136,7 +11145,7 @@ function efnPCek(sp, r, st) {
     const tanpaRemedial = f.remedial === 0 && f.base >= kktp;
     const hadirOk = hadir >= efnPCfg(sp).minHadir;
     const tuntasAkhir = f.final >= kktp;
-    const label = !lengkap ? 'Belum lengkap' : (f.remedial > 0 ? (tuntasAkhir ? 'Tuntas (Remedial)' : 'Belum Tuntas (Remedial)') : (f.base >= kktp ? 'Tuntas' : 'Belum Tuntas (Perlu Remedial)'));
+    const label = !lengkap ? 'Belum lengkap' : (f.remedial > 0 ? (tuntasAkhir ? 'Tuntas (Remedial)' : 'Belum Tuntas (Remedial)') : (f.final >= kktp ? 'Tuntas' : 'Belum Tuntas (Perlu Remedial)'));
     const rujukTuntas = efnPCfg(sp).premiumRemedial === false ? label === 'Tuntas' : label.startsWith('Tuntas');
     return { ok: lengkap && rujukTuntas && hadirOk, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp, label, tuntas: lengkap && label.startsWith('Tuntas') };
 }
