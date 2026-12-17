@@ -2463,7 +2463,8 @@
                     rem: fg.remedial,
                     tka: tka === undefined ? '-' : tka,
                     final: fg.final,
-                    ket: fg.final >= kktp ? (fg.applied ? 'Tuntas (Remedial)' : 'Tuntas') : 'Belum Tuntas'
+                    ket: fg.final >= kktp ? (fg.applied ? 'Tuntas (Remedial)' : 'Tuntas') : 'Belum Tuntas',
+                    prem: fg.final >= kktp ? (efnPAktif(sp, st) ? '⭐ Premium aktif' : '⭐ bisa akses Premium') : '🔔 segera aktifkan Akses Premium'
                 };
             });
             const n = rows.length;
@@ -2476,14 +2477,14 @@
                 t += '\n\n' + tps.map((tp, i) => `UH${i + 1} = ${tp.code}`).join(' • ');
                 t += '\n\n' + rows.map((x, i) => {
                     const uh = x.vals.length ? x.vals.map((v, k) => `UH${k + 1}: ${v}`).join(' | ') : 'UH: -';
-                    return `${i + 1}. *${x.name}*\n${uh}\nSTS: ${x.sts} | SAS: ${x.sas} | Remedial: ${x.rem} | TKA: ${x.tka}\nNilai Akhir: *${x.final}* — ${x.ket === 'Belum Tuntas' ? '🔁' : '✅'} ${x.ket}`;
+                    return `${i + 1}. *${x.name}*\n${uh}\nSTS: ${x.sts} | SAS: ${x.sas} | Remedial: ${x.rem} | TKA: ${x.tka}\nNilai Akhir: *${x.final}* — ${x.ket === 'Belum Tuntas' ? '🔁' : '✅'} ${x.ket}\n${x.prem}`;
                 }).join('\n\n');
             } else if (mode === 'siswa') {
-                t += '\n\n' + rows.map((x, i) => `${i + 1}. ${x.name} — ${x.final} ${x.final >= kktp ? '✅' : '🔁'}`).join('\n');
+                t += '\n\n' + rows.map((x, i) => `${i + 1}. ${x.name} — ${x.final} ${x.final >= kktp ? '✅' : '🔁'} • ${x.prem}`).join('\n');
                 t += '\n\n✅ Tuntas   🔁 Remedial';
             }
             t += `\n\n📈 Rata-rata kelas: ${avg}\n⬆️ Tertinggi: ${n ? Math.max(...finals) : 0}   ⬇️ Terendah: ${n ? Math.min(...finals) : 0}\n✅ Tuntas: ${tuntas} siswa   🔁 Belum tuntas: ${n - tuntas} siswa`;
-            t += `\n\nSiswa yang belum tuntas akan mengikuti remedial. Terima kasih.\n— Pesan dari *English For Nusantara* • Guru: ${sp.profile.nama}`;
+            t += `\n\n⭐ *Akses Premium*\n✅ Tuntas → bisa akses Premium (menu *Akses Siswa Premium*).\n🔁 Belum tuntas → segera aktifkan Akses Premium${efnPPesanAktif(sp) ? ' (menu *Jadi Premium* di aplikasi)' : ' (tanya guru)'}.\n\nSiswa yang belum tuntas akan mengikuti remedial. Terima kasih.\n— Pesan dari *English For Nusantara* • Guru: ${sp.profile.nama}`;
             return t;
         }
 
@@ -11124,7 +11125,7 @@ window.persist = function () { try { efnCapData(); } catch (e) {} return efnPers
 // ===== SISWA PREMIUM (per semester) =====
 function efnPSem(sp) { return sp.activeSemester === '2' ? '2' : '1'; }
 function efnPKey(sp) { return String((sp.profile && sp.profile.tahunAjaran) || '') + '|' + efnPSem(sp); }
-function efnPCfg(sp) { sp.premium = Object.assign({ minHadir: 90, harga: '', info: '', wa: '', akses: '' }, sp.premium || {}); return sp.premium; }
+function efnPCfg(sp) { sp.premium = Object.assign({ minHadir: 90, harga: '', info: '', wa: '', akses: '', otomatis: true }, sp.premium || {}); return sp.premium; }
 function efnPAktif(sp, st) { const p = (st.premium || {})[efnPKey(sp)]; return p && p.aktif ? p : null; }
 function efnPCek(sp, r, st) {
     const sem = efnPSem(sp), kktp = getKktp(sp), tps = getFilteredTps(sp, r.grade, sem);
@@ -11134,14 +11135,56 @@ function efnPCek(sp, r, st) {
     const lengkap = Number(st['sts' + sem]) > 0 && Number(st['sas' + sem]) > 0;
     const tanpaRemedial = f.remedial === 0 && f.base >= kktp;
     const hadirOk = hadir >= efnPCfg(sp).minHadir;
-    return { ok: lengkap && tanpaRemedial && hadirOk, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp };
+    const tuntasAkhir = f.final >= kktp;
+    const label = !lengkap ? 'Belum lengkap' : (f.remedial > 0 ? (tuntasAkhir ? 'Tuntas (Remedial)' : 'Belum Tuntas (Remedial)') : (f.base >= kktp ? 'Tuntas' : 'Belum Tuntas (Perlu Remedial)'));
+    return { ok: lengkap && tanpaRemedial && hadirOk, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp, label, tuntas: lengkap && label.startsWith('Tuntas') };
 }
 function efnPBeri(st, sp, sumber, aktif) {
     st.premium = Object.assign({}, st.premium); st.premium[efnPKey(sp)] = { aktif: aktif, sumber: sumber, tgl: Date.now() };
     touchField(st, 'premium');
 }
 async function efnPSimpan() { persist(true); try { await syncTeacherToCloud(true); } catch (e) {} renderWorkspace('premium'); }
-function efnPSet(k, v) { const c = efnPCfg(getActiveSpace()); c[k] = k === 'minHadir' ? Math.max(0, Math.min(100, Number(v) || 0)) : v; persist(true); }
+function efnPPesanAktif(sp) { const c = efnPCfg(sp); return !!String(c.info || '').trim() || !!efnQrisOk(c.qris); }
+function efnQrisOk(s) { return typeof s === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(s); }
+// Unggah gambar QR / QRIS: diperkecil di perangkat agar ringan, lalu disimpan dan dikirim ke siswa
+function efnPQris(input) {
+    const f = input.files && input.files[0]; if (!f) return;
+    if (!/^image\//.test(f.type)) { showToast('Pilih file gambar (PNG atau JPG).'); return; }
+    const fr = new FileReader();
+    fr.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+            const s = Math.min(1, 720 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+            cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+            const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+            let url = cv.toDataURL('image/png'); if (url.length > 220000) url = cv.toDataURL('image/jpeg', 0.9);
+            if (url.length > 300000) { showToast('Gambar terlalu besar. Pakai gambar QR yang lebih kecil.'); return; }
+            efnPCfg(getActiveSpace()).qris = url; persist(true); try { syncTeacherToCloud(true); } catch (e) {} renderWorkspace('premium'); showToast('QR pembayaran tersimpan dan tampil untuk siswa.');
+        };
+        img.onerror = () => showToast('Gambar tidak bisa dibaca.');
+        img.src = fr.result;
+    };
+    fr.readAsDataURL(f);
+}
+function efnPQrisHapus() { delete efnPCfg(getActiveSpace()).qris; persist(true); try { syncTeacherToCloud(true); } catch (e) {} renderWorkspace('premium'); }
+function efnPSet(k, v) {
+    const c = efnPCfg(getActiveSpace()); c[k] = k === 'minHadir' ? Math.max(0, Math.min(100, Number(v) || 0)) : (k === 'otomatis' ? !!v : v); persist(true);
+    if (k === 'info' || k === 'otomatis' || k === 'minHadir') { try { syncTeacherToCloud(true); } catch (e) {} if (document.getElementById('doc-module-body') && document.getElementById('doc-module-body').textContent.includes('Syarat Premium Prestasi')) renderWorkspace('premium'); }
+}
+// Otomatis: siswa yang selesai (STS & SAS terisi), tuntas tanpa remedial, dan hadir cukup langsung menjadi Premium Prestasi
+function efnPAutoBeri() {
+    try {
+        if (state.auth.role !== 'teacher' || examIsRunning()) return;
+        const sp = getActiveSpace(); if (!efnPCfg(sp).otomatis) return;
+        let n = 0;
+        Object.values(sp.rombels || {}).forEach(r => (r.students || []).forEach(st => {
+            if ((st.premium || {})[efnPKey(sp)]) return;
+            if (efnPCek(sp, r, st).ok) { efnPBeri(st, sp, 'prestasi', true); n++; }
+        }));
+        if (n) { persist(true); try { syncTeacherToCloud(true); } catch (e) {} showToast(n + ' siswa otomatis menjadi Premium Prestasi.'); if (document.getElementById('doc-module-body') && document.getElementById('doc-module-body').textContent.includes('Syarat Premium Prestasi')) renderWorkspace('premium'); }
+    } catch (e) { /* abaikan */ }
+}
+setInterval(efnPAutoBeri, 8000);
 function efnPOtomatis() {
     const sp = getActiveSpace(), r = getActiveRombel(sp); let n = 0;
     r.students.forEach(st => { if (!efnPAktif(sp, st) && efnPCek(sp, r, st).ok) { efnPBeri(st, sp, 'prestasi', true); n++; } });
@@ -11175,7 +11218,7 @@ function premiumGuruHtml(sp, r) {
             : `<button class="rounded px-2 py-1 text-[11px] font-bold text-white" style="background:#0ea5e9" onclick="efnPCash(${st.id})">💵 Beri (Cash)</button> <button class="border border-navy text-navy rounded px-2 py-1 text-[11px] font-bold" onclick="efnPToggle(${st.id})">Beri</button>`;
         return `<tr style="${antre ? 'background:#fef3c7' : ''}"><td class="text-center">${i + 1}</td><td class="whitespace-nowrap font-semibold">${e(st.name)}</td>
         <td class="text-center ${k.hadirOk ? 'text-emerald-700' : 'text-red-600'} font-bold">${k.hadir}%</td>
-        <td class="text-center ${k.tanpaRemedial ? 'text-emerald-700' : 'text-red-600'} font-bold">${k.lengkap ? (k.tanpaRemedial ? 'Tidak remedial' : 'Remedial') : 'Belum lengkap'}</td>
+        <td class="text-center font-bold" style="color:${!k.lengkap ? '#64748b' : k.tuntas ? '#047857' : '#dc2626'}">${k.lengkap ? (k.tuntas ? '✔ ' : '✘ ') : ''}${e(k.label)}</td>
         <td class="text-center font-extrabold whitespace-nowrap">${antre ? `<span style="background:#f59e0b;color:#fff;border-radius:999px;padding:2px 8px">🛒 MEMESAN</span><br><span class="text-[10px]">${e(p.code)} · cek bukti TF</span>` : a ? '⭐ ' + efnPLabel(a) : (k.ok ? '<span class="text-emerald-700">Memenuhi syarat</span>' : 'Reguler')}</td>
         <td class="text-center">${tombol}</td></tr>`;
     }).join('');
@@ -11183,11 +11226,13 @@ function premiumGuruHtml(sp, r) {
     return `<div class="no-print grid sm:grid-cols-2 gap-3 mb-3 text-xs">
       <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Syarat Premium Prestasi — semester ${efnPSem(sp)}</p>
         <label class="block">Kehadiran minimal (%) <input type="number" min="0" max="100" value="${c.minHadir}" onchange="efnPSet('minHadir', this.value)" class="border rounded px-2 py-1 w-20"></label>
+        <label class="flex items-center gap-2 font-bold"><input type="checkbox" ${c.otomatis ? 'checked' : ''} onchange="efnPSet('otomatis', this.checked)"> Otomatis: siswa yang selesai &amp; tuntas langsung Premium</label>
         <p class="text-slate-500">Syarat lain: tidak remedial (nilai awal ≥ KKTP) dan nilai STS &amp; SAS terisi.</p>
         <button onclick="efnPOtomatis()" class="bg-navy text-white font-extrabold rounded-lg px-3 py-1.5">Tetapkan otomatis yang memenuhi syarat</button></div>
-      <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Pemesanan Premium ${antrean ? `<span class="bg-red-500 text-white rounded-full px-2">${antrean} menunggu</span>` : ''}</p>
+      <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Pemesanan Premium <span style="font-size:11px;border-radius:999px;padding:2px 8px;${efnPPesanAktif(sp) ? 'background:#bbf7d0;color:#14532d' : 'background:#e2e8f0;color:#475569'}">${efnPPesanAktif(sp) ? '● Aktif untuk siswa' : '○ Belum aktif — isi petunjuk pembayaran atau unggah QR'}</span> ${antrean ? `<span class="bg-red-500 text-white rounded-full px-2">${antrean} menunggu</span>` : ''}</p>
         <label class="block">Harga <input value="${e(c.harga)}" onchange="efnPSet('harga', this.value)" placeholder="mis. Rp 25.000 / semester" class="border rounded px-2 py-1 w-full"></label>
         <label class="block">Petunjuk pembayaran <textarea rows="3" onchange="efnPSet('info', this.value)" class="border rounded px-2 py-1 w-full" placeholder="Transfer ke rekening ... a.n. ... atau bayar cash ke guru">${e(c.info)}</textarea></label>
+        <div class="border border-dashed border-slate-300 rounded-lg p-2"><p class="font-bold text-navy mb-1">QR / QRIS pembayaran (opsional)</p>${efnQrisOk(c.qris) ? `<img src="${c.qris}" alt="QR pembayaran" style="width:130px;height:130px;object-fit:contain;background:#fff;border:1px solid #cbd5e1;border-radius:8px"><br><button type="button" onclick="efnPQrisHapus()" class="text-red-600 font-bold mt-1">Hapus QR</button> · ` : ''}<input type="file" accept="image/*" onchange="efnPQris(this)" class="text-[11px]"><p class="text-slate-500 mt-1">Unggah gambar QRIS/barcode dari aplikasi bank atau e-wallet Anda. Boleh bersama nomor rekening.</p></div>
         <label class="block">No. WhatsApp untuk kirim bukti TF <input value="${e(c.wa)}" onchange="efnPSet('wa', this.value)" placeholder="08xxxxxxxxxx" class="border rounded px-2 py-1 w-full"></label></div>
       <div class="bg-white border border-slate-200 rounded-xl p-3 sm:col-span-2"><p class="font-extrabold text-navy mb-1">Akses Siswa Premium (satu baris satu akses: Judul | tautan | keterangan singkat)</p>
         <textarea rows="4" onchange="efnPSet('akses', this.value)" class="border rounded px-2 py-1 w-full" placeholder="Latihan HOTS Unit 1 | https://... | 30 soal&#10;Tryout TKA | https://...">${e(c.akses)}</textarea>
@@ -11207,21 +11252,22 @@ function premiumSiswaHtml(sp, st, r) {
     }).join('');
     const kepala = a
         ? `<div class="rounded-2xl p-4 mb-3 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)"><p class="font-extrabold text-lg">⭐ Akses Siswa Premium — menyala!</p><p class="text-xs">Semester ${efnPSem(sp)} • berlaku sampai akhir semester ini.</p></div>`
-        : `<div class="rounded-2xl p-4 mb-3 bg-slate-100 border-2 border-dashed border-slate-300 flex flex-wrap items-center gap-3"><div><p class="font-extrabold text-slate-600">🔒 Akses Siswa Premium — belum menyala</p><p class="text-xs text-slate-500">Menyala otomatis begitu akunmu Premium.</p></div><button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-4 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button></div>`;
+        : `<div class="rounded-2xl p-4 mb-3 bg-slate-100 border-2 border-dashed border-slate-300 flex flex-wrap items-center gap-3"><div><p class="font-extrabold text-slate-600">🔒 Akses Siswa Premium — belum menyala</p><p class="text-xs text-slate-500">Menyala otomatis begitu akunmu Premium.</p></div>${efnPPesanAktif(sp) ? `<button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-4 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button>` : ''}</div>`;
     return `${kepala}<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${kartu}</div>`;
 }
 function pesanSiswaHtml(sp, st, r) {
     const c = efnPCfg(sp), e = x => esiduEsc(String(x || '')), k = efnPCek(sp, r, st), p = st.premiumPesanan, a = efnPAktif(sp, st);
     const antre = p && p.status === 'MENUNGGU' && p.sem === efnPKey(sp);
     const ceklis = (ok, t) => `<li class="${ok ? 'text-emerald-700' : 'text-red-600'} font-bold">${ok ? '✔' : '✘'} ${t}</li>`;
+    if (!a && !efnPPesanAktif(sp)) return `<div class="rounded-2xl p-4 bg-slate-100 border-2 border-dashed border-slate-300 text-slate-600 font-bold">🔒 Pemesanan Premium belum dibuka oleh guru. Kamu tetap bisa menjadi Premium gratis bila tuntas tanpa remedial dan hadir minimal ${c.minHadir}% (kehadiranmu ${k.hadir}%).</div>`;
     if (a) return `<div class="rounded-2xl p-4 bg-amber-50 border-2 border-amber-400 text-navy font-bold">⭐ Akunmu sudah Premium semester ini. <button onclick="setStudentTab('premium')" class="underline">Buka Akses Siswa Premium</button></div>`;
     const wa = String(c.wa || '').replace(/\D/g, '').replace(/^0/, '62');
     const pesanWa = antre && wa ? `<a href="https://wa.me/${wa}?text=${encodeURIComponent('Assalamualaikum Bapak/Ibu, saya ' + st.name + ' (' + r.label + '). Saya sudah membayar Premium, kode pesanan ' + p.code + '. Berikut bukti transfernya.')}" target="_blank" rel="noopener" class="inline-block mt-2 text-white font-extrabold text-sm rounded-xl px-4 py-2" style="background:#16a34a">📱 Kirim Bukti TF via WhatsApp</a>` : '';
     return `<div class="rounded-2xl p-4 text-white mb-3" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)"><p class="font-extrabold text-lg">⭐ Pesan Premium Semester ${efnPSem(sp)}</p><p class="text-xs opacity-95">Harga: <b>${e(c.harga) || 'tanyakan ke guru'}</b></p></div>
-    <div class="grid sm:grid-cols-2 gap-3"><div class="rounded-2xl p-4 border-2" style="background:#ecfeff;border-color:#06b6d4"><p class="font-extrabold text-navy mb-1">💳 Petunjuk Pembayaran</p><p class="text-sm whitespace-pre-line">${e(c.info) || 'Guru belum mengisi petunjuk pembayaran. Tanyakan langsung ke guru.'}</p><p class="text-xs text-slate-600 mt-2">Bisa transfer (kirim bukti ke guru) atau bayar <b>cash</b> langsung ke guru.</p></div>
+    <div class="grid sm:grid-cols-2 gap-3"><div class="rounded-2xl p-4 border-2" style="background:#ecfeff;border-color:#06b6d4"><p class="font-extrabold text-navy mb-1">💳 Petunjuk Pembayaran</p><p class="text-sm whitespace-pre-line">${e(c.info) || (efnQrisOk(c.qris) ? 'Scan QR di bawah ini.' : 'Guru belum mengisi petunjuk pembayaran. Tanyakan langsung ke guru.')}</p>${efnQrisOk(c.qris) ? `<div class="text-center mt-2"><img src="${c.qris}" alt="QR pembayaran" style="width:100%;max-width:240px;margin:auto;background:#fff;border:2px solid #06b6d4;border-radius:12px;padding:6px"><a href="${c.qris}" download="QR-Pembayaran-Premium.png" class="inline-block mt-2 text-xs font-extrabold text-white rounded-lg px-3 py-1.5" style="background:#0891b2">⬇ Simpan QR</a></div>` : ''}<p class="text-xs text-slate-600 mt-2">Bisa transfer (kirim bukti ke guru) atau bayar <b>cash</b> langsung ke guru.</p></div>
     <div class="rounded-2xl p-4 border-2" style="background:#fff7ed;border-color:#fb923c"><p class="font-extrabold text-navy mb-1">📋 Langkah</p><ol class="text-sm list-decimal ml-5 space-y-0.5"><li>Tekan <b>Buat Pesanan</b> (dapat kode PRM-…).</li><li>Bayar sesuai petunjuk.</li><li>Tunjukkan bukti ke guru atau kirim lewat WhatsApp.</li><li>Guru memberi Premium, akses menyala otomatis.</li></ol></div></div>
     <div class="rounded-2xl p-4 mt-3 bg-white border border-slate-200">${antre ? `<p class="rounded-xl p-3 text-sm font-bold" style="background:#fef3c7;color:#78350f">🛒 Pesanan <b>${e(p.code)}</b> menunggu konfirmasi guru.</p>${pesanWa}` : `${p && p.status === 'DITOLAK' && p.sem === efnPKey(sp) ? '<p class="text-red-600 text-xs font-bold mb-1">Pesanan sebelumnya ditolak guru.</p>' : ''}<button onclick="efnPesanPremium()" class="font-extrabold text-white rounded-xl px-5 py-2.5 text-sm" style="background:linear-gradient(135deg,#f59e0b,#f97316)">🛒 Buat Pesanan Premium</button>`}
-    <p class="text-xs text-slate-500 mt-3">Gratis tanpa bayar bila: <span class="font-bold">${k.lengkap && k.tanpaRemedial && k.hadirOk ? 'syarat kamu sudah terpenuhi, minta guru menetapkan.' : 'tidak remedial dan hadir minimal ' + c.minHadir + '% (kehadiranmu ' + k.hadir + '%).'}</span></p><ul class="text-sm space-y-1 mt-1">${ceklis(k.lengkap, 'Nilai STS &amp; SAS terisi')}${ceklis(k.tanpaRemedial, 'Tidak remedial')}${ceklis(k.hadirOk, 'Kehadiran ' + k.hadir + '%')}</ul></div>`;
+    <p class="text-xs text-slate-500 mt-3">Gratis tanpa bayar bila: <span class="font-bold">${k.lengkap && k.tanpaRemedial && k.hadirOk ? 'syarat kamu sudah terpenuhi, minta guru menetapkan.' : 'tidak remedial dan hadir minimal ' + c.minHadir + '% (kehadiranmu ' + k.hadir + '%).'}</span></p><ul class="text-sm space-y-1 mt-1">${ceklis(k.lengkap, 'Nilai STS &amp; SAS terisi')}${ceklis(k.tuntas, 'Nilai: ' + k.label)}${ceklis(k.hadirOk, 'Kehadiran ' + k.hadir + '%')}</ul></div>`;
 }
 async function efnPesanPremium() {
     const { sp, st, r } = getLoggedStudent();
@@ -11261,7 +11307,7 @@ function berandaSiswaHtml(sp, st, r) {
     const na = computeFinalGrade(st, sem, avg, k.kktp).final, ujian = Object.keys(st.examResults || {}).length;
     const status = prem
         ? `<div class="rounded-2xl p-4 mb-4 text-white flex items-center gap-3" style="background:linear-gradient(135deg,#f59e0b,#f97316);box-shadow:0 4px 14px rgba(245,158,11,.4)"><span style="font-size:2.4rem;line-height:1">⭐</span><div><p class="font-extrabold text-lg leading-tight">Akun Premium</p><p class="text-xs opacity-95">Semester ${sem} • akses bonus terbuka</p></div><button onclick="setStudentTab('premium')" class="ml-auto bg-white text-amber-700 font-extrabold text-xs rounded-xl px-3 py-1.5">Buka</button></div>`
-        : `<div class="rounded-2xl p-4 mb-4 bg-white border-2 border-slate-300 flex items-center gap-3"><span style="font-size:2.4rem;line-height:1;color:#94a3b8">☆</span><div><p class="font-extrabold text-lg leading-tight text-navy">Akun Reguler</p><p class="text-xs text-slate-600">Jadi Premium: tidak remedial &amp; hadir ${efnPCfg(sp).minHadir}%, atau pesan ke guru.</p></div><button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-3 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button></div>`;
+        : `<div class="rounded-2xl p-4 mb-4 bg-white border-2 border-slate-300 flex items-center gap-3"><span style="font-size:2.4rem;line-height:1;color:#94a3b8">☆</span><div><p class="font-extrabold text-lg leading-tight text-navy">Akun Reguler</p><p class="text-xs text-slate-600">Premium gratis bila tidak remedial &amp; hadir ${efnPCfg(sp).minHadir}%${efnPPesanAktif(sp) ? ', atau pesan ke guru' : ''}.</p></div>${efnPPesanAktif(sp) ? `<button onclick="setStudentTab('pesanPremium')" class="ml-auto font-extrabold text-xs rounded-xl px-3 py-2 text-white" style="background:linear-gradient(135deg,#f59e0b,#f97316)">⭐ Jadi Premium</button>` : ''}</div>`;
     const tile = (judul, isi, warna) => `<div class="rounded-2xl p-3 text-center bg-white border border-slate-200"><p class="text-[11px] text-slate-500 font-bold">${judul}</p><p class="font-extrabold text-2xl ${warna}">${isi}</p></div>`;
     const menu = [['materi', '📖', 'Materi Ajar'], ['pustaka', '📚', 'Buku Panduan'], ['flashcard', '✨', 'Flashcard'], ['interaktif', '🎮', 'Interaktif'], ['lkpd', '📝', 'Tugas LKPD'], ['ujian', '⏱️', 'Ujian & TKA'], ['premium', prem ? '⭐' : '🔒', 'Akses Siswa Premium'], ['nilai', '🏆', 'Rapor Saya']]
         .map(m => `<button type="button" onclick="setStudentTab('${m[0]}')${m[0] === 'nilai' ? '; try { refreshStudentFromCloud(); } catch (e) {}' : ''}" class="rounded-2xl border p-4 text-center cursor-pointer" style="${m[0] === 'premium' ? (prem ? 'background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;border-color:#f59e0b' : 'background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0') : 'background:#fff;border-color:#e2e8f0'}"><span style="font-size:2rem">${m[1]}</span><p class="font-extrabold text-sm mt-1" style="${m[0] === 'premium' ? '' : 'color:#0b2149'}">${m[2]}</p></button>`).join('');
@@ -11273,7 +11319,7 @@ window.renderStudentPortal = function () {
     const out = efnRenderSiswaAsli.apply(this, arguments);
     try {
         const { sp, st } = getLoggedStudent(), el = document.getElementById('st-header-name');
-        if (el) { const b = document.createElement('span'); b.style.cssText = 'margin-left:8px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;vertical-align:middle;' + (efnPAktif(sp, st) ? 'background:#fbbf24;color:#451a03' : 'background:#e2e8f0;color:#475569'); b.textContent = efnPAktif(sp, st) ? '⭐ Premium' : '☆ Reguler'; el.appendChild(b); if (!efnPAktif(sp, st)) { const t = document.createElement('button'); t.type = 'button'; t.textContent = '⭐ Jadi Premium'; t.onclick = () => setStudentTab('pesanPremium'); t.style.cssText = 'margin-left:6px;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;color:#fff;background:linear-gradient(135deg,#f59e0b,#f97316);cursor:pointer;vertical-align:middle'; el.appendChild(t); } }
+        if (el) { const b = document.createElement('span'); b.style.cssText = 'margin-left:8px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;vertical-align:middle;' + (efnPAktif(sp, st) ? 'background:#fbbf24;color:#451a03' : 'background:#e2e8f0;color:#475569'); b.textContent = efnPAktif(sp, st) ? '⭐ Premium' : '☆ Reguler'; el.appendChild(b); if (!efnPAktif(sp, st) && efnPPesanAktif(sp)) { const t = document.createElement('button'); t.type = 'button'; t.textContent = '⭐ Jadi Premium'; t.onclick = () => setStudentTab('pesanPremium'); t.style.cssText = 'margin-left:6px;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;color:#fff;background:linear-gradient(135deg,#f59e0b,#f97316);cursor:pointer;vertical-align:middle'; el.appendChild(t); } }
     } catch (e) {}
     return out;
 };
@@ -11318,6 +11364,35 @@ const efnRenderSiswa2 = renderStudentPortal;
 window.renderStudentPortal = function () { const o = efnRenderSiswa2.apply(this, arguments); try { efnChipSinkron(); } catch (e) {} return o; };
 setTimeout(efnLanjutUjian, 2500);
 window.addEventListener('online', () => setTimeout(() => { try { cobaKirimUlangSiswa(); } catch (e) {} }, 500));
+</script>
+<script>
+// ===== PEMBARUAN CEPAT =====
+// Siswa: tampilan digambar ulang bila status Premium / pesanan / pengaturan guru berubah di server
+const efnSegarSiswaAsli = refreshStudentFromCloud;
+window.refreshStudentFromCloud = async function () {
+    const foto = () => { try { const { sp, st } = getLoggedStudent(); return JSON.stringify([st.premium, st.premiumPesanan, sp.premium]); } catch (e) { return ''; } };
+    const a = foto(); let r;
+    try { r = await efnSegarSiswaAsli.apply(this, arguments); } finally {}
+    try { if (foto() !== a && state.auth.role === 'student' && !examIsRunning()) renderStudentPortal(); } catch (e) {}
+    return r;
+};
+// Siswa: tarik data terbaru seketika saat membuka Beranda / Premium / Rapor (maksimal tiap 8 detik)
+let efnTarikTerakhir = 0;
+const efnSetTabAsli = setStudentTab;
+window.setStudentTab = function (t) {
+    const r = efnSetTabAsli.apply(this, arguments);
+    if (['beranda', 'premium', 'pesanPremium', 'nilai'].includes(t) && Date.now() - efnTarikTerakhir > 8000) { efnTarikTerakhir = Date.now(); try { refreshStudentFromCloud(); } catch (e) {} }
+    return r;
+};
+// Siswa: pemeriksaan berkala lebih sering (20 detik) hanya saat aplikasi terlihat dan tidak sedang ujian
+setInterval(() => { if (state.auth.role === 'student' && !document.hidden && !examIsRunning() && Date.now() - efnTarikTerakhir > 19000) { efnTarikTerakhir = Date.now(); try { refreshStudentFromCloud(); } catch (e) {} } }, 5000);
+// Guru: menu Siswa Premium / Daftar Nilai selalu menarik data terbaru saat dibuka
+const efnRenderWsAsli = renderWorkspace;
+window.renderWorkspace = function (id) {
+    const r = efnRenderWsAsli.apply(this, arguments);
+    if (state.auth.role === 'teacher' && ['premium', 'daftar-nilai'].includes(id) && Date.now() - (window.efnGuruTarik || 0) > 6000) { window.efnGuruTarik = Date.now(); try { refreshTeacherFromCloud(false); } catch (e) {} }
+    return r;
+};
 </script>
 </body>
 </html>

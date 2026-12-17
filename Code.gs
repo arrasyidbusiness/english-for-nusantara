@@ -1244,6 +1244,7 @@ function doPost(e) {
       const nama = 'teacher_' + pemilik.replace(/[^a-z0-9]/g, '_') + '.json';
       const saved = readJsonFile(root, nama, null);
       if (!saved || !saved.teacherSpace) return jsonResponse({ status: 'error', message: 'Data guru tidak ditemukan' });
+      if (!String(((saved.teacherSpace.premium || {}).info) || '').trim() && !String(((saved.teacherSpace.premium || {}).qris) || '').trim()) return jsonResponse({ status: 'error', message: 'Pemesanan Premium belum dibuka guru' });
       let st = null;
       Object.keys(saved.teacherSpace.rombels || {}).forEach(function (id) {
         const r = saved.teacherSpace.rombels[id];
