@@ -8845,7 +8845,8 @@ function pdfJadwalGuru(grid, kode) {
                             🔄 Pulihkan dari Drive
                         </button>
                     </div>
-                    ${sp.driveSync?.lastSync ? `<p class="text-[11px] text-mint font-bold">Terakhir sinkron: ${sp.driveSync.lastSync}</p>` : ''}
+                    ${sp.driveSync?.lastSync ? `<p class="text-[11px] text-mint font-bold">Terakhir berhasil sinkron: ${sp.driveSync.lastSync}</p>` : ''}
+                    ${sp.driveSync?.lastError ? `<p class="text-[11px] font-bold" style="color:#b45309">⚠ Percobaan ${sp.driveSync.lastTry || ''} gagal: ${esiduEsc(sp.driveSync.lastError)}. Dicoba lagi otomatis; tekan "Simpan ke Drive" untuk mencoba sekarang.</p>` : ''}
                 </div>
 
                 ${oauthId ? `
@@ -8958,10 +8959,16 @@ function pdfJadwalGuru(grid, kode) {
             if (!gasUrl) return;
             const sp = getActiveSpace();
             let berhasil = false;
+            let sigKirim = null;
             const teacherRec = state.teachers.find(t => normalizeStr(t.email) === normalizeStr(state.auth.teacherKey));
 
             try {
                 let kirimSpace = sp;
+                if (state.auth.role !== 'student') {
+                    // Materi unggahan (besar) hanya dikirim bila berubah, supaya sinkron cepat dan tidak habis waktu
+                    sigKirim = efnMateriSig(sp.uploadedResources);
+                    if (sp._materiSigKirim === sigKirim && sp.uploadedResources && sp.uploadedResources.length) { kirimSpace = Object.assign({}, sp); delete kirimSpace.uploadedResources; }
+                }
                 if (state.auth.role === 'student') {
                     // Siswa hanya mengirim datanya sendiri (server menggabung hanya data siswa itu)
                     try {
@@ -8986,16 +8993,20 @@ function pdfJadwalGuru(grid, kode) {
                 const res = await fetchGas(gasUrl, {
                     method: 'POST',
                     body: JSON.stringify(payload)
-                });
+                }, 90000);
                 const json = await res.json();
                 berhasil = !!json && json.status !== 'error' && json.status !== 'deleted';
                 sp.driveSync.connected = true;
-                sp.driveSync.lastSync = new Date().toLocaleString('id-ID');
+                sp.driveSync.lastTry = new Date().toLocaleString('id-ID');
+                if (berhasil) { sp.driveSync.lastSync = sp.driveSync.lastTry; sp.driveSync.lastError = ''; if (sigKirim) sp._materiSigKirim = sigKirim; efnRetrySync = 0; }
+                else sp.driveSync.lastError = (json && json.message) || 'Server menolak data';
                 if (json.fileUrl) sp.driveSync.fileUrl = json.fileUrl;
                 persist(true);
                 if (!silent) showToast('Data kelas berhasil disinkronkan ke Google Drive!');
             } catch (err) {
+                try { sp.driveSync.lastTry = new Date().toLocaleString('id-ID'); sp.driveSync.lastError = 'Tidak ada respons dari server (koneksi putus atau waktu habis)'; persist(); } catch (e) {}
                 if (!silent) showToast('Gagal menghubungi server Apps Script. Pastikan kode Code.gs sudah di-deploy (Anyone).');
+                if (state.auth.role === 'teacher' && efnRetrySync < 4) { efnRetrySync++; setTimeout(() => { try { if (state.auth.role === 'teacher') syncTeacherToCloud(true); } catch (e) {} }, 15000 * efnRetrySync); }
             }
             // Hasil ujian/LKPD siswa yang belum sampai ke server akan dikirim ulang otomatis
             if (state.auth.role === 'student') {
@@ -9043,7 +9054,7 @@ function pdfJadwalGuru(grid, kode) {
             try {
                 const res = await fetchGas(gasUrl, {
                     method: 'POST',
-                    body: JSON.stringify({ action: 'loadTeacherDriveBackup', email: normEmail })
+                    body: JSON.stringify({ action: 'loadTeacherDriveBackup', email: normEmail, materiSig: efnMateriSig((state.teacherSpaces[state.auth.teacherKey] || state.teacherSpaces[email] || {}).uploadedResources) })
                 });
                 const json = await res.json();
                 if (json && json.status === 'deleted') {
@@ -9080,6 +9091,7 @@ function pdfJadwalGuru(grid, kode) {
                         if (json.teacherSpace.exams) localSp.exams = json.teacherSpace.exams;
                         if (json.teacherSpace.uploadedResources?.length) localSp.uploadedResources = json.teacherSpace.uploadedResources;
                     localSp.premium = efnPilihPremium(localSp.premium, json.teacherSpace.premium);
+                    if (json.teacherSpace.uploadedResources?.length) localSp._materiSigKirim = efnMateriSig(localSp.uploadedResources);
                     ['kktp', 'bonusRemedial'].forEach(k => { if (localSp[k] === undefined && json.teacherSpace[k] !== undefined) localSp[k] = json.teacherSpace[k]; });
                     }
                     ensureTkaBanksInSpace(state.teacherSpaces[normEmail]);
@@ -9107,7 +9119,7 @@ function pdfJadwalGuru(grid, kode) {
             try {
                 const res = await fetchGas(gasUrl, {
                     method: 'POST',
-                    body: JSON.stringify({ action: 'loadClassByCode', classCode })
+                    body: JSON.stringify({ action: 'loadClassByCode', classCode, materiSig: efnMateriSig(Object.values(state.teacherSpaces).flatMap(s => Object.values(s.rombels || {}).some(r => String(r.classCode || '').toUpperCase() === String(classCode).toUpperCase()) ? [s] : [])[0]?.uploadedResources) })
                 });
                 const json = await res.json();
                 if (json && json.status === 'ok' && json.teacherKey && json.teacherSpace) {
@@ -11520,6 +11532,10 @@ window.logout = function () {
     try { if (state.auth.role === 'teacher') { clearTimeout(autoSyncTimeout); autoSyncTimeout = null; syncTeacherToCloud(true); } } catch (e) {}
     return efnLogoutAsli.apply(this, arguments);
 };
+</script>
+<script>
+let efnRetrySync = 0;
+function efnMateriSig(a) { a = a || []; return JSON.stringify(a).length + ':' + a.length; }
 </script>
 </body>
 </html>
