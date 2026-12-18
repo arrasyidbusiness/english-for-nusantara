@@ -389,7 +389,7 @@
                                 <h3 class="font-display font-black text-lg mt-1">Ujian &amp; Latihan</h3>
                             </div>
                         </div>
-                        <p class="relative text-xs sm:text-sm text-white/90 mt-3 leading-relaxed">Kerjakan soal UH, STS, SAS, TKA, dan Remedial. Masuk dengan nama lengkap dan PIN.</p>
+                        <p class="relative text-xs sm:text-sm text-white/90 mt-3 leading-relaxed">Kerjakan soal UH, STS, ASAS, TKA, dan Remedial. Masuk dengan nama lengkap dan PIN.</p>
                         <span class="relative inline-flex items-center gap-1 mt-4 text-xs font-black bg-white/20 px-3 py-1.5 rounded-xl group-hover:bg-white/30">Masuk sebagai siswa →</span>
                     </button>
                     <button type="button" onclick="pintuMasuk('guru')" class="group relative overflow-hidden text-left rounded-3xl p-5 sm:p-6 text-white shadow-xl bg-gradient-to-br from-amber-400 via-orange-500 to-pink-600 hover:-translate-y-1 hover:shadow-2xl transition duration-300 cursor-pointer">
@@ -435,7 +435,7 @@
                             </div>
                         </div>
                         <p class="text-xs sm:text-sm text-navy-muted mt-1 mb-5">
-                            Masukkan <strong>Nama Lengkap Siswa</strong> dan <strong>PIN</strong> untuk mengakses materi ajar, buku panduan, LKPD, dan ujian UH / STS / SAS / <strong>TKA</strong> / <strong>Remedial</strong>.
+                            Masukkan <strong>Nama Lengkap Siswa</strong> dan <strong>PIN</strong> untuk mengakses materi ajar, buku panduan, LKPD, dan ujian UH / STS / ASAS / <strong>TKA</strong> / <strong>Remedial</strong>.
                         </p>
 
                         <div class="grid grid-cols-2 gap-1.5 bg-cream-soft p-1.5 rounded-2xl mb-5">
@@ -1049,7 +1049,7 @@
             { id: 'lkpd', title: 'LKPD', featured: false },
             { id: 'bank-soal-uh', title: 'Bank Soal UH', featured: false },
             { id: 'soal-sts', title: 'Soal STS (Tengah Sem)', featured: false },
-            { id: 'soal-uas-sas', title: 'Soal UAS / SAS', featured: false },
+            { id: 'soal-uas-sas', title: 'Soal UAS / ASAS', featured: false },
             { id: 'soal-tka', title: 'Soal TKA (Tes Kemampuan Akademik)', featured: true },
             { id: 'daftar-nilai', title: 'Daftar Nilai', featured: false },
             { id: 'katrol-nilai', title: 'Penilaian Dan Analisis', featured: true },
@@ -1479,9 +1479,9 @@
                     exams[`UH-${tp.code}`] = makeSampleBank(`Ulangan Harian ${tp.code} (${tp.chapter})`, 30, true);
                 });
                 exams[`STS-${g}-1`] = makeSampleBank(`Sumatif Tengah Semester (STS) 1 — Kelas ${g}`, 60, true);
-                exams[`UAS-${g}-1`] = makeSampleBank(`Sumatif Akhir Semester (UAS/SAS) 1 — Kelas ${g}`, 90, true);
+                exams[`UAS-${g}-1`] = makeSampleBank(`Sumatif Akhir Semester (UAS/ASAS) 1 — Kelas ${g}`, 90, true);
                 exams[`STS-${g}-2`] = makeSampleBank(`Sumatif Tengah Semester (STS) 2 — Kelas ${g}`, 60, true);
-                exams[`UAS-${g}-2`] = makeSampleBank(`Sumatif Akhir Semester (UAS/SAS) 2 — Kelas ${g}`, 90, true);
+                exams[`UAS-${g}-2`] = makeSampleBank(`Sumatif Akhir Semester (UAS/ASAS) 2 — Kelas ${g}`, 90, true);
                 exams[`TKA-${g}-R`] = { ...makeTkaBank(`Remedial Tes Kemampuan Akademik (TKA) — Kelas ${g}`, 60), published: false };
                 exams[`TKA-${g}-1`] = makeTkaBank(`Tes Kemampuan Akademik (TKA) Paket 1 — Kelas ${g}`, 75);
                 exams[`TKA-${g}-2`] = makeTkaBank(`Tes Kemampuan Akademik (TKA) Paket 2 — Kelas ${g}`, 75);
@@ -1837,7 +1837,7 @@
         // =========================================================================
         // 3. HELPER RUANG GURU TERISOLASI & AKSES KELAS
         // =========================================================================
-        // Nilai akhir = 50% rerata TP + 25% STS + 25% SAS. Nilai TKA TIDAK dihitung.
+        // Nilai akhir = 50% rerata TP + 25% STS + 25% ASAS. Nilai TKA TIDAK dihitung.
         // Jika Remedial terisi (otomatis dari skor ujian Remedial, atau manual), Nilai Akhir mengikuti hasil remedial.
         // Kolom Katrol (manual oleh guru) menambah nilai tersebut; maksimal 100.
         function computeFinalGrade(s, semKey, avgTp, kktp) {
@@ -2350,7 +2350,7 @@
             const sp = getActiveSpace();
             const r = getActiveRombel(sp);
             const tps = getGradeTps(sp, r.grade);
-            const header = ['No.', 'NISN', 'NAMA', 'STS 1', 'SAS 1', 'STS 2', 'SAS 2', 'REMEDIAL 1', 'REMEDIAL 2', ...tps.map(t => t.code)];
+            const header = ['No.', 'NISN', 'NAMA', 'STS 1', 'ASAS 1', 'STS 2', 'ASAS 2', 'REMEDIAL 1', 'REMEDIAL 2', ...tps.map(t => t.code)];
             const aoa = [
                 ['TEMPLATE UPLOAD NILAI ' + r.label],
                 ['Isi hanya kolom nilai yang diperlukan (0-100). Kolom/sel kosong tidak mengubah nilai yang ada. Cocokkan siswa lewat NISN atau NAMA.'],
@@ -2392,18 +2392,18 @@
                         const h = up(c);
                         if (!h) return;
                         if (h.indexOf('NAMA') === 0) { nameIdx = j; return; }
-                        if (h === 'NISN' || h === 'NISN' || h === 'NISN/NISN') { nisIdx = j; return; }
-                        const m = h.match(/^(STS|SAS|UAS|REMEDIAL|KATROL)\s*(?:SEMESTER\s*)?([12])?$/);
+                        if (h === 'NIS' || h === 'NISN' || h === 'NIS/NISN' || h === 'NISN/NIS') { nisIdx = j; return; }
+                        const m = h.match(/^(STS|ASAS|SAS|UAS|REMEDIAL|KATROL)\s*(?:SEMESTER\s*)?([12])?$/);
                         if (m) {
                             const n = m[2] || semKey;
-                            const field = m[1] === 'STS' ? 'sts' + n : (m[1] === 'SAS' || m[1] === 'UAS') ? 'sas' + n : m[1].toLowerCase() + n;
+                            const field = m[1] === 'STS' ? 'sts' + n : (m[1] === 'ASAS' || m[1] === 'SAS' || m[1] === 'UAS') ? 'sas' + n : m[1].toLowerCase() + n;
                             cols.push({ j, kind: 'scalar', field });
                             return;
                         }
                         const tp = tpCodes.find(code => code.toUpperCase() === h.replace(/^UH\s*/, ''));
                         if (tp) cols.push({ j, kind: 'tp', field: tp });
                     });
-                    if (!cols.length) { showToast('Tidak ada kolom nilai yang dikenali (STS, SAS/UAS, REMEDIAL, KATROL, atau kode TP).'); return; }
+                    if (!cols.length) { showToast('Tidak ada kolom nilai yang dikenali (STS, ASAS/UAS, REMEDIAL, KATROL, atau kode TP).'); return; }
 
                     let cells = 0;
                     const touched = new Set();
@@ -2477,7 +2477,7 @@
                 t += '\n\n' + tps.map((tp, i) => `UH${i + 1} = ${tp.code}`).join(' • ');
                 t += '\n\n' + rows.map((x, i) => {
                     const uh = x.vals.length ? x.vals.map((v, k) => `UH${k + 1}: ${v}`).join(' | ') : 'UH: -';
-                    return `${i + 1}. *${x.name}*\n${uh}\nSTS: ${x.sts} | SAS: ${x.sas} | Remedial: ${x.rem} | TKA: ${x.tka}\nNilai Akhir: *${x.final}* — ${x.ket === 'Belum Tuntas' ? '🔁' : '✅'} ${x.ket}\n${x.prem}`;
+                    return `${i + 1}. *${x.name}*\n${uh}\nSTS: ${x.sts} | ASAS: ${x.sas} | Remedial: ${x.rem} | TKA: ${x.tka}\nNilai Akhir: *${x.final}* — ${x.ket === 'Belum Tuntas' ? '🔁' : '✅'} ${x.ket}\n${x.prem}`;
                 }).join('\n\n');
             } else if (mode === 'siswa') {
                 t += '\n\n' + rows.map((x, i) => `${i + 1}. ${x.name} — ${x.final} ${x.final >= kktp ? '✅' : '🔁'} • ${x.prem}`).join('\n');
@@ -2547,7 +2547,7 @@
                         <label class="block font-extrabold text-navy">Isi rekap</label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="ringkas" checked onchange="recapRefresh()"> Ringkasan kelas (rata-rata, tertinggi, terendah, jumlah tuntas) — <b>disarankan</b></label>
                         <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="siswa" onchange="recapRefresh()"> Daftar nilai akhir per siswa (nama + nilai)</label>
-                        <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="lengkap" onchange="recapRefresh()"> <span><b>Rekap lengkap</b> per siswa: UH, STS, SAS, Remedial, TKA, Nilai Akhir, Keterangan</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="recap-mode" value="lengkap" onchange="recapRefresh()"> <span><b>Rekap lengkap</b> per siswa: UH, STS, ASAS, Remedial, TKA, Nilai Akhir, Keterangan</span></label>
                         <label id="recap-consent-wrap" class="hidden flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl p-2 cursor-pointer"><input type="checkbox" id="recap-consent" class="mt-0.5"> <span>Saya paham nilai tiap siswa akan terlihat oleh <b>semua anggota grup</b> (siswa lain dan orang tua), dan sudah ada persetujuan sekolah.</span></label>
                     </div>
                     <div>
@@ -2970,7 +2970,7 @@
             document.getElementById('login-page-badge').textContent = isGuru ? 'Portal Guru' : 'Portal Siswa';
             document.getElementById('login-page-sub').textContent = isGuru
                 ? 'Masuk dengan email dan PIN untuk mengelola materi, soal, LKPD, dan nilai.'
-                : 'Masuk dengan nama lengkap dan PIN untuk mengerjakan UH, STS, SAS, TKA, dan Remedial.';
+                : 'Masuk dengan nama lengkap dan PIN untuk mengerjakan UH, STS, ASAS, TKA, dan Remedial.';
             setTampil('login-hero', false);
             setTampil('pintu-masuk-utama', false);
             setTampil('login-page-head', true);
@@ -4266,7 +4266,7 @@
         // =========================================================================
         const PROMES_JENIS = {
             materi: 'Materi', uh: 'Ulangan Harian', pb: 'Pembahasan UH', sts: 'Penilaian Tengah Semester (STS)', pbSts: 'Pembahasan STS',
-            sas: 'Penilaian Akhir Semester (SAS)', pbSas: 'Pembahasan SAS', remedial: 'Remedial sampai pembagian rapor', cadangan: 'Penguatan / cadangan'
+            sas: 'Penilaian Akhir Semester (ASAS)', pbSas: 'Pembahasan ASAS', remedial: 'Remedial sampai pembagian rapor', cadangan: 'Penguatan / cadangan'
         };
 
         function renderPromesKeterangan(sp) {
@@ -4367,7 +4367,7 @@
                     <td class="text-center">${x.jpKebutuhan}</td><td class="text-center">${x.sesi.length}</td>
                     <td>${x.kurang ? '<span class="text-rose-700 font-bold">Kurang</span>' : ''}</td></tr>`;
             }).join('');
-            const asesmenBulan = (k.asesmen || []).length ? `<tr><td class="text-center">${isFull ? '1 & 2' : semLabel}</td><td class="font-bold">Asesmen</td><td>STS, SAS, pembahasan & remedial</td><td>${(k.asesmen.map(x => bulanNama(x.tgl))).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</td><td class="text-center">${k.asesmen.reduce((x, y) => x + y.jp, 0)}</td><td class="text-center">${k.asesmen.length}</td><td></td></tr>` : '';
+            const asesmenBulan = (k.asesmen || []).length ? `<tr><td class="text-center">${isFull ? '1 & 2' : semLabel}</td><td class="font-bold">Asesmen</td><td>STS, ASAS, pembahasan & remedial</td><td>${(k.asesmen.map(x => bulanNama(x.tgl))).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</td><td class="text-center">${k.asesmen.reduce((x, y) => x + y.jp, 0)}</td><td class="text-center">${k.asesmen.length}</td><td></td></tr>` : '';
             const totalJp = Object.values(k.tp).reduce((x, y) => x + y.jpKebutuhan, 0);
             return `<div class="space-y-3">
                 <p class="text-xs font-extrabold text-navy">Program Tahunan • Semester ${semLabel} • Berlaku untuk Semua Kelas ${escEd(k.grade || sp.activeGrade)}</p>
@@ -5244,7 +5244,7 @@ function pdfJadwalGuru(grid, kode) {
 
                 const acara = [];
                 if (asm.sts) acara.push({ start: asm.sts, items: [{ jenis: 'sts', label: 'Penilaian Tengah Semester (STS)' }, { jenis: 'pbSts', label: 'Pembahasan STS' }] });
-                if (asm.sas) acara.push({ start: asm.sas, items: [{ jenis: 'sas', label: 'Penilaian Akhir Semester (SAS)' }, { jenis: 'pbSas', label: 'Pembahasan SAS' }, { jenis: 'remedial', label: 'Remedial sampai pembagian rapor' }] });
+                if (asm.sas) acara.push({ start: asm.sas, items: [{ jenis: 'sas', label: 'Penilaian Akhir Semester (ASAS)' }, { jenis: 'pbSas', label: 'Pembahasan ASAS' }, { jenis: 'remedial', label: 'Remedial sampai pembagian rapor' }] });
                 acara.sort((x, y) => x.start.localeCompare(y.start));
 
                 let ai = 0;
@@ -6440,7 +6440,7 @@ function pdfJadwalGuru(grid, kode) {
                             </label>
                             <button type="button" onclick="openRecapModal()" class="bg-green-600 hover:bg-green-700 text-white text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">📤 Kirim Rekap ke Grup WA</button>
                             <button type="button" onclick="refreshTeacherFromCloud(true)" class="bg-white hover:bg-blue-50 border border-blue-300 text-royal text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">↻ Segarkan Nilai Siswa</button>
-                            <button type="button" onclick="resetStsSasToZero()" class="bg-white hover:bg-red-50 border border-red-300 text-red-600 text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">Reset STS &amp; SAS ke 0 (kelas ini)</button>
+                            <button type="button" onclick="resetStsSasToZero()" class="bg-white hover:bg-red-50 border border-red-300 text-red-600 text-[11px] font-extrabold px-3 py-1 rounded-lg cursor-pointer">Reset STS &amp; ASAS ke 0 (kelas ini)</button>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="doc-table print-fit print-nilai">
@@ -6450,7 +6450,7 @@ function pdfJadwalGuru(grid, kode) {
                                         <th>Nama Peserta Didik</th>
                                         ${filteredTps.map(t => `<th class="w-16">${t.code}</th>`).join('')}
                                         <th class="w-16">STS</th>
-                                        <th class="w-16">SAS</th>
+                                        <th class="w-16">ASAS</th>
                                         <th class="w-16" title="Nilai TKA tidak dihitung ke Nilai Akhir">TKA*</th>
                                         <th class="w-20" title="Skor ujian Remedial (terisi otomatis dari ujian siswa, dapat diubah manual). Jika terisi, Nilai Akhir mengikuti hasil remedial.">Remedial</th>
                                         <th class="no-print w-20" title="Isi 5 untuk menambah nilai, -5 untuk mengurangi.">Katrol<br>(+/−)</th>
@@ -7026,7 +7026,7 @@ function pdfJadwalGuru(grid, kode) {
         }
 
         function resetStsSasToZero() {
-            if (!confirm('Reset semua nilai STS & SAS (semester 1 dan 2) di kelas ini menjadi 0?')) return;
+            if (!confirm('Reset semua nilai STS & ASAS (semester 1 dan 2) di kelas ini menjadi 0?')) return;
             const r = getActiveRombel();
             r.students.forEach(st => {
                 st.sts1 = 0; st.sas1 = 0; st.sts2 = 0; st.sas2 = 0;
@@ -7034,7 +7034,7 @@ function pdfJadwalGuru(grid, kode) {
             });
             persist();
             renderWorkspace('daftar-nilai');
-            showToast('Nilai STS & SAS kelas ini direset ke 0.');
+            showToast('Nilai STS & ASAS kelas ini direset ke 0.');
         }
 
         function efnBonusRem(sp = getActiveSpace()) { const v = Number(sp.bonusRemedial); return sp.bonusRemedial !== undefined && sp.bonusRemedial !== '' && Number.isFinite(v) ? Math.max(0, Math.min(25, v)) : 5; }
@@ -7646,7 +7646,7 @@ function pdfJadwalGuru(grid, kode) {
         function raportNamaUjian(k) {
             if (k.startsWith('UH-')) return `Ulangan Harian TP ${k.slice(3)}`;
             let m = k.match(/^STS-.+-([12])$/); if (m) return `STS ${m[1]}`;
-            m = k.match(/^(?:SAS|UAS)-.+-([12])$/); if (m) return `SAS ${m[1]}`;
+            m = k.match(/^(?:SAS|UAS)-.+-([12])$/); if (m) return `ASAS ${m[1]}`;
             m = k.match(/^TKA-.+-([12])(-R)?$/); if (m) return m[2] ? `Remedial TKA ${m[1]}` : `TKA ${m[1]} (tidak dihitung ke nilai akhir)`;
             return k;
         }
@@ -7718,7 +7718,7 @@ function pdfJadwalGuru(grid, kode) {
                             </table>` : '<p class="text-xs text-slate-500">Belum ada nilai ulangan harian pada semester ini.</p>'}
                             <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
                                 <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">STS ${sem}</p><p class="font-extrabold text-navy">${stsOk ? Number(st[`sts${sem}`]) : 'belum'}</p></div>
-                                <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">SAS ${sem}</p><p class="font-extrabold text-navy">${sasOk ? Number(st[`sas${sem}`]) : 'belum'}</p></div>
+                                <div class="bg-cream-soft rounded-xl p-2"><p class="text-slate-500">ASAS ${sem}</p><p class="font-extrabold text-navy">${sasOk ? Number(st[`sas${sem}`]) : 'belum'}</p></div>
                                 <div class="rounded-xl p-2" style="background:${!lengkap ? '#fbbf24' : tuntas ? '#00e676' : '#e11d2e'};color:${!lengkap ? '#451a03' : tuntas ? '#06281a' : '#ffffff'};border:2px solid ${!lengkap ? '#d97706' : tuntas ? '#00a152' : '#9f1020'};-webkit-print-color-adjust:exact;print-color-adjust:exact"><p class="font-extrabold leading-tight" style="white-space:nowrap">Nilai Akhir<br>Raport</p><p class="font-extrabold text-2xl leading-tight">${fg.final}</p><p class="text-[10px] font-extrabold uppercase">${!lengkap ? ('Menunggu: ' + (efnMenunggu(sp, r, st, sem).join(', ') || 'semua penilaian')) : tuntas ? 'Tuntas' : 'Belum Tuntas'}</p></div>
                                 <div class="col-span-3 bg-emerald-50 border border-emerald-200 rounded-xl p-2"><p class="text-slate-500">Deskripsi capaian TP</p>${deskripsiTpSiswa(sp, st, r, sem, kktp)}</div>
                                 ${remedial > 0 ? `<div class="bg-amber-50 rounded-xl p-2"><p class="text-slate-500">Remedial ${sem}</p><p class="font-extrabold text-amber-800">${remedial}</p></div>` : ''}
@@ -7751,7 +7751,7 @@ function pdfJadwalGuru(grid, kode) {
                         : `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs font-bold text-amber-800">Nilai Raport Akhir muncul setelah semua penilaian semester 1 dan 2 terisi.</div>`}
                     ${s1.html}
                     ${s2.html}
-                    <p class="text-[11px] text-slate-500">Nilai sementara menghitung penilaian yang belum terisi sebagai 0. Nilai akhir = 50% rerata nilai TP + 25% STS + 25% SAS. Remedial atau katrol dari guru ikut diperhitungkan.</p>
+                    <p class="text-[11px] text-slate-500">Nilai sementara menghitung penilaian yang belum terisi sebagai 0. Nilai akhir = 50% rerata nilai TP + 25% STS + 25% ASAS. Remedial atau katrol dari guru ikut diperhitungkan.</p>
                 </div>`;
         }
 
@@ -8905,8 +8905,8 @@ function pdfJadwalGuru(grid, kode) {
             const headers = [
                 'Sekolah', 'Guru Pengampu', 'Kelas/Rombel', 'Kode Kelas', 'NISN', 'Nama Siswa', 'L/P', 'Hadir (dari 30)',
                 ...uhCols.map(c => `UH ${c.code}`),
-                'STS 1', 'SAS 1', 'Remedial 1', 'Katrol 1', 'Nilai Akhir 1', 'Status 1',
-                'STS 2', 'SAS 2', 'Remedial 2', 'Katrol 2', 'Nilai Akhir 2', 'Status 2',
+                'STS 1', 'ASAS 1', 'Remedial 1', 'Katrol 1', 'Nilai Akhir 1', 'Status 1',
+                'STS 2', 'ASAS 2', 'Remedial 2', 'Katrol 2', 'Nilai Akhir 2', 'Status 2',
                 'Skor TKA 1', 'Skor TKA 2', 'Skor Remedial TKA', 'Pertemuan Interaktif Selesai', 'Rata-rata Latihan Interaktif (%)', 'Pelanggaran Ujian', 'Update Terakhir'
             ];
             const stamp = new Date().toLocaleString('id-ID');
@@ -9771,7 +9771,7 @@ function esiduBuildExams(curr, nama) {
         curr[g].forEach(t => { ex[`UH-${t.code}`] = mk(`Ulangan Harian ${t.code} (${t.chapter})`, 30); });
         [1, 2].forEach(s => {
             ex[`STS-${g}-${s}`] = mk(`Sumatif Tengah Semester (STS) ${s} — Kelas ${g}`, 60);
-            ex[`UAS-${g}-${s}`] = mk(`Sumatif Akhir Semester (UAS/SAS) ${s} — Kelas ${g}`, 90);
+            ex[`UAS-${g}-${s}`] = mk(`Sumatif Akhir Semester (UAS/ASAS) ${s} — Kelas ${g}`, 90);
         });
         ex[`TKA-${g}-R`] = mk(`Remedial Tes Kemampuan Akademik (TKA) — Kelas ${g}`, 60);
         ex[`TKA-${g}-1`] = mk(`Tes Kemampuan Akademik (TKA) Paket 1 — Kelas ${g}`, 75);
@@ -10072,7 +10072,7 @@ function esiduKatrolHtml(sp, r) {
             <span class="font-bold">Usulan: ${jml} siswa • tuntas jika diterapkan: ${tuntas}/${h.rows.length} (KKTP ${h.kktp})</span>
         </div>
     </div>
-    <div class="overflow-x-auto"><table class="doc-table"><thead><tr><th class="w-10">No</th><th>NISN</th><th>Nama Siswa</th><th>Rerata TP</th><th>STS</th><th>SAS</th><th>Remedial</th><th>Nilai Awal</th><th>Katrol (ketik)</th><th>Usulan</th><th>Nilai Akhir</th><th>Status</th></tr></thead><tbody>
+    <div class="overflow-x-auto"><table class="doc-table"><thead><tr><th class="w-10">No</th><th>NISN</th><th>Nama Siswa</th><th>Rerata TP</th><th>STS</th><th>ASAS</th><th>Remedial</th><th>Nilai Awal</th><th>Katrol (ketik)</th><th>Usulan</th><th>Nilai Akhir</th><th>Status</th></tr></thead><tbody>
     ${h.rows.map((x, i) => { const fin = Math.min(100, x.awal + x.lama); return `<tr><td class="text-center">${i + 1}</td><td class="text-center text-xs">${esiduEsc(x.s.nis || '')}</td><td>${esiduEsc(x.s.name)}</td>
         <td class="text-center">${x.avg.toFixed(1)}</td><td class="text-center">${Number(x.s['sts' + h.sem] || 0)}</td><td class="text-center">${Number(x.s['sas' + h.sem] || 0)}</td><td class="text-center">${x.fg.remedial}</td>
         <td class="text-center ${x.awal < h.kktp ? 'text-red-600 font-bold' : ''}">${x.awal}</td>
@@ -11127,6 +11127,7 @@ function esiduAnaData(r) {
     return A.per[k];
 }
 function efnCapData() {
+    Object.values(state.teacherSpaces || {}).forEach(sp => Object.values(sp.exams || {}).forEach(e => { if (e && typeof e.title === 'string' && e.title.includes('UAS/SAS')) e.title = e.title.replace(/UAS\/SAS/g, 'UAS/ASAS'); }));
     Object.values(state.teacherSpaces || {}).forEach(sp => Object.values(sp.rombels || {}).forEach(r => ['erapor', 'hitung', 'analisis'].forEach(k => {
         if (!r[k]) return;
         const s = JSON.stringify(r[k]);
@@ -11157,7 +11158,7 @@ function efnPCek(sp, r, st) {
     const tuntasAkhir = f.final >= kktp;
     const label = !lengkap ? 'Belum lengkap' : (f.remedial > 0 ? (tuntasAkhir ? 'Tuntas (Remedial)' : 'Belum Tuntas (Remedial)') : (f.final >= kktp ? 'Tuntas' : 'Belum Tuntas (Perlu Remedial)'));
     const rujukTuntas = efnPCfg(sp).premiumRemedial === false ? label === 'Tuntas' : label.startsWith('Tuntas');
-    const kurang = []; if (!(Number(st['sts' + sem]) > 0)) kurang.push('STS'); if (!(Number(st['sas' + sem]) > 0)) kurang.push('SAS'); const tpKosong = tps.filter(t => (st.scores || {})[t.code] === undefined).length; if (tpKosong) kurang.unshift(tpKosong + ' TP');
+    const kurang = []; if (!(Number(st['sts' + sem]) > 0)) kurang.push('STS'); if (!(Number(st['sas' + sem]) > 0)) kurang.push('ASAS'); const tpKosong = tps.filter(t => (st.scores || {})[t.code] === undefined).length; if (tpKosong) kurang.unshift(tpKosong + ' TP');
     return { ok: lengkap && rujukTuntas && hadirOk, kurang, lengkap, tanpaRemedial, hadirOk, hadir, base: f.base, kktp, label, tuntas: lengkap && label.startsWith('Tuntas') };
 }
 function efnPBeri(st, sp, sumber, aktif) {
@@ -11258,7 +11259,7 @@ function premiumGuruHtml(sp, r) {
         <label class="flex items-center gap-2 font-bold"><input type="checkbox" ${c.otomatis ? 'checked' : ''} onchange="efnPSet('otomatis', this.checked)"> Otomatis: siswa yang selesai &amp; tuntas langsung Premium</label>
         <label class="flex items-center gap-2 font-bold"><input type="checkbox" ${c.tampilkan !== false ? 'checked' : ''} onchange="efnPSet('tampilkan', this.checked)"> Tampilkan tombol &amp; pemesanan Jadi Premium di siswa</label>
         <label class="flex items-center gap-2 font-bold"><input type="checkbox" ${c.premiumRemedial !== false ? 'checked' : ''} onchange="efnPSet('premiumRemedial', this.checked)"> Tuntas setelah remedial tetap dapat Premium</label>
-        <p class="text-slate-500">Rujukan: status <b>Tuntas</b> (nilai akhir ≥ KKTP) dan nilai STS &amp; SAS terisi.</p>
+        <p class="text-slate-500">Rujukan: status <b>Tuntas</b> (nilai akhir ≥ KKTP) dan nilai STS &amp; ASAS terisi.</p>
         <button onclick="efnPOtomatis()" class="bg-navy text-white font-extrabold rounded-lg px-3 py-1.5">Tetapkan otomatis yang memenuhi syarat</button></div>
       <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2"><p class="font-extrabold text-navy">Pemesanan Premium <span style="font-size:11px;border-radius:999px;padding:2px 8px;${efnPPesanAktif(sp) ? 'background:#bbf7d0;color:#14532d' : 'background:#e2e8f0;color:#475569'}">${efnPPesanAktif(sp) ? '● Aktif untuk siswa' : '○ Belum aktif — isi petunjuk pembayaran atau unggah QR'}</span> ${antrean ? `<span class="bg-red-500 text-white rounded-full px-2">${antrean} menunggu</span>` : ''}</p>
         <label class="block">Harga <input value="${e(c.harga)}" onchange="efnPSet('harga', this.value)" placeholder="mis. Rp 25.000 / semester" class="border rounded px-2 py-1 w-full"></label>
@@ -11298,7 +11299,7 @@ function pesanSiswaHtml(sp, st, r) {
     <div class="grid sm:grid-cols-2 gap-3"><div class="rounded-2xl p-4 border-2" style="background:#ecfeff;border-color:#06b6d4"><p class="font-extrabold text-navy mb-1">💳 Petunjuk Pembayaran</p><p class="text-sm whitespace-pre-line">${e(c.info) || (efnQrisOk(c.qris) ? 'Scan QR di bawah ini.' : 'Guru belum mengisi petunjuk pembayaran. Tanyakan langsung ke guru.')}</p>${efnQrisOk(c.qris) ? `<div class="text-center mt-2"><img src="${c.qris}" alt="QR pembayaran" style="width:100%;max-width:240px;margin:auto;background:#fff;border:2px solid #06b6d4;border-radius:12px;padding:6px"><a href="${c.qris}" download="QR-Pembayaran-Premium.png" class="inline-block mt-2 text-xs font-extrabold text-white rounded-lg px-3 py-1.5" style="background:#0891b2">⬇ Simpan QR</a></div>` : ''}<p class="text-xs text-slate-600 mt-2">Bisa transfer (kirim bukti ke guru) atau bayar <b>cash</b> langsung ke guru.</p></div>
     <div class="rounded-2xl p-4 border-2" style="background:#fff7ed;border-color:#fb923c"><p class="font-extrabold text-navy mb-1">📋 Langkah</p><ol class="text-sm list-decimal ml-5 space-y-0.5"><li>Tekan <b>Buat Pesanan</b> (dapat kode PRM-…).</li><li>Bayar sesuai petunjuk.</li><li>Tunjukkan bukti ke guru atau kirim lewat WhatsApp.</li><li>Guru memberi Premium, akses menyala otomatis.</li></ol></div></div>
     <div class="rounded-2xl p-4 mt-3 bg-white border border-slate-200">${antre ? `<p class="rounded-xl p-3 text-sm font-bold" style="background:#fef3c7;color:#78350f">🛒 Pesanan <b>${e(p.code)}</b> menunggu konfirmasi guru.</p>${pesanWa}` : `${p && p.status === 'DITOLAK' && p.sem === efnPKey(sp) ? '<p class="text-red-600 text-xs font-bold mb-1">Pesanan sebelumnya ditolak guru.</p>' : ''}<button onclick="efnPesanPremium()" class="font-extrabold text-white rounded-xl px-5 py-2.5 text-sm" style="background:linear-gradient(135deg,#f59e0b,#f97316)">🛒 Buat Pesanan Premium</button>`}
-    <p class="text-xs text-slate-500 mt-3">Gratis tanpa bayar bila: <span class="font-bold">${k.lengkap && k.tanpaRemedial && k.hadirOk ? 'syarat kamu sudah terpenuhi, minta guru menetapkan.' : 'Tuntas dan hadir minimal ' + c.minHadir + '% (kehadiranmu ' + k.hadir + '%).'}</span></p><ul class="text-sm space-y-1 mt-1">${ceklis(k.lengkap, 'Nilai STS &amp; SAS terisi')}${ceklis(k.tuntas, 'Nilai: ' + k.label)}${ceklis(k.hadirOk, 'Kehadiran ' + k.hadir + '%')}</ul></div>`;
+    <p class="text-xs text-slate-500 mt-3">Gratis tanpa bayar bila: <span class="font-bold">${k.lengkap && k.tanpaRemedial && k.hadirOk ? 'syarat kamu sudah terpenuhi, minta guru menetapkan.' : 'Tuntas dan hadir minimal ' + c.minHadir + '% (kehadiranmu ' + k.hadir + '%).'}</span></p><ul class="text-sm space-y-1 mt-1">${ceklis(k.lengkap, 'Nilai STS &amp; ASAS terisi')}${ceklis(k.tuntas, 'Nilai: ' + k.label)}${ceklis(k.hadirOk, 'Kehadiran ' + k.hadir + '%')}</ul></div>`;
 }
 async function efnPesanPremium() {
     const { sp, st, r } = getLoggedStudent();
