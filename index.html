@@ -11544,5 +11544,53 @@ window.logout = function () {
 let efnRetrySync = 0;
 function efnMateriSig(a) { a = a || []; return JSON.stringify(a).length + ':' + a.length; }
 </script>
+    <script>
+async function cekKoneksiSupabase() {
+  const badge = document.getElementById('supabase-status-badge');
+  const dot = document.getElementById('supabase-status-dot');
+  const text = document.getElementById('supabase-status-text');
+  if (!badge) return;
+
+  badge.style.background = '#fef3c7';
+  badge.style.color = '#92400e';
+  badge.style.borderColor = '#f59e0b';
+  dot.style.background = '#f59e0b';
+  text.textContent = 'Mengecek Cloud...';
+
+  try {
+    const urlGas = (typeof DEFAULT_GAS_URL !== 'undefined' && DEFAULT_GAS_URL)
+      ? DEFAULT_GAS_URL
+      : (typeof GAS_URL !== 'undefined' && GAS_URL ? GAS_URL : '');
+
+    if (!urlGas) throw new Error('URL Apps Script belum diset');
+
+    const res = await fetch(urlGas, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'pingSupabase' })
+    });
+    const data = await res.json();
+
+    if (data && data.supabaseConnected) {
+      const jam = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      badge.style.background = '#d1fae5';
+      badge.style.color = '#047857';
+      badge.style.borderColor = '#34d399';
+      dot.style.background = '#10b981';
+      text.textContent = `Cloud Terhubung (${jam})`;
+    } else {
+      throw new Error((data && data.detail) || 'Respon Supabase gagal');
+    }
+  } catch (err) {
+    badge.style.background = '#fee2e2';
+    badge.style.color = '#b91c1c';
+    badge.style.borderColor = '#f87171';
+    dot.style.background = '#ef4444';
+    text.textContent = 'Cloud Terputus';
+    console.error('Cek Supabase gagal:', err);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', cekKoneksiSupabase);
+</script>
 </body>
 </html>
