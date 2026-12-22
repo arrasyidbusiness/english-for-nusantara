@@ -11730,50 +11730,112 @@ window.addEventListener('DOMContentLoaded', cekKoneksiSupabase);
     });
     return grup;
   }
-  // Pendaftar mandiri yang belum ditandai benar oleh guru
-  function efnPendaftarBelumDicek(sp) {
-    const hasil = [];
-    Object.values(sp.rombels).forEach(r => (r.students || []).forEach(s => {
-      if (s.daftarMandiri && !(r.pendaftarDicek && r.pendaftarDicek[String(s.id)])) hasil.push({ r, s });
+  // Status pendaftar mandiri: cek lintas kelas (nama sama, nama mirip, NIS sama) dan ganda di kelas yang sama
+  function efnStatusPendaftar(sp, r, s) {
+    const nis = cleanInputText(s.nis || '');
+    const namaN = normalizeStr(s.name);
+    const lain = [];
+    Object.values(sp.rombels).forEach(rr => (rr.students || []).forEach(x => {
+      if (rr.id === r.id && String(x.id) === String(s.id)) return;
+      const xNama = normalizeStr(x.name);
+      const nisSama = !!nis && cleanInputText(x.nis || '') === nis;
+      const namaSama = xNama === namaN;
+      const namaMirip = !namaSama && namaN.length >= 6 && xNama.length >= 6 && efnJarak(xNama, namaN) <= 2;
+      if (nisSama || namaSama || namaMirip) lain.push({ rr, x, sebab: nisSama ? 'NIS sama' : (namaSama ? 'nama sama' : 'nama mirip') });
     }));
-    return hasil;
+    const lintas = lain.filter(y => y.rr.id !== r.id);
+    const dalam = lain.filter(y => y.rr.id === r.id);
+    const sudahDicek = !!(r.pendaftarDicek && r.pendaftarDicek[String(s.id)]);
+    let status = 'Belum dicek', tingkat = 'amber';
+    if (lintas.length) { status = 'Lintas kelas: ' + lintas.map(y => `${y.x.name} di ${y.rr.label} (${y.sebab})`).join(', '); tingkat = 'red'; }
+    else if (dalam.length) { status = 'Ganda di kelas yang sama: ' + dalam.map(y => `${y.x.name} (${y.sebab})`).join(', '); tingkat = 'red'; }
+    else if (sudahDicek) { status = 'Sudah benar'; tingkat = 'green'; }
+    return { status, tingkat, sudahDicek, lintas, dalam };
   }
-  function efnBarisSiswa(x, selId, bisaTandai, semuaRombel, dupSebab) {
+  function efnPendaftarSemua(sp) {
+    const urut = { red: 0, amber: 1, green: 2 };
+    const out = [];
+    Object.values(sp.rombels).forEach(r => (r.students || []).forEach(s => {
+      if (!s.daftarMandiri) return;
+      out.push(Object.assign({ r, s }, efnStatusPendaftar(sp, r, s)));
+    }));
+    return out.sort((x, y) => urut[x.tingkat] - urut[y.tingkat]);
+  }
+  function efnBarisSiswa(x, selId, bisaTandai, semuaRombel) {
     return `<div class="flex flex-wrap gap-2 items-center text-xs py-2 border-t">
-      <span><strong>${escEd(x.s.name)}</strong> • Kelas ${escEd(x.r.label)} • NIS ${escEd(x.s.nis || '-')} • PIN ${escEd(x.s.pin || '-')} • Nilai terisi: ${efnHitungNilai(x.s)}${x.s.daftarMandiri ? ` • <span class="text-amber-700 font-bold">daftar mandiri${x.s.kelasDaftar ? ' (kode ' + escEd(x.s.kelasDaftar) + ')' : ''}</span>` : ''}${dupSebab ? ` • <span class="text-red-700 font-bold">${escEd(dupSebab)}</span>` : ''}</span>
+      <span><strong>${escEd(x.s.name)}</strong> • Kelas ${escEd(x.r.label)} • NIS ${escEd(x.s.nis || '-')} • PIN ${escEd(x.s.pin || '-')} • Nilai terisi: ${efnHitungNilai(x.s)}</span>
       <select id="${selId}" class="border border-slate-300 rounded-lg px-2 py-1 bg-white">${semuaRombel.map(rr => `<option value="${escEd(rr.id)}" ${rr.id === x.r.id ? 'selected' : ''}>${escEd(rr.label)}</option>`).join('')}</select>
       <button type="button" onclick="efnGandaPindah('${escEd(x.r.id)}','${escEd(String(x.s.id))}','${selId}')" class="bg-royal text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Pindahkan</button>
+      <button type="button" onclick="efnGandaUbah('${escEd(x.r.id)}','${escEd(String(x.s.id))}')" class="bg-amber-500 text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Ubah</button>
       <button type="button" onclick="efnGandaHapus('${escEd(x.r.id)}','${escEd(String(x.s.id))}')" class="bg-red-600 text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Hapus</button>
-      ${bisaTandai ? `<button type="button" onclick="efnGandaTandai('${escEd(x.r.id)}','${escEd(String(x.s.id))}')" class="bg-emerald-600 text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Tandai sudah benar</button>` : ''}
     </div>`;
+  }
+  function efnBarisPendaftar(p, selId, semuaRombel) {
+    const warna = { red: 'text-red-700', amber: 'text-amber-700', green: 'text-emerald-700' }[p.tingkat];
+    const rId = escEd(p.r.id), sId = escEd(String(p.s.id));
+    return `<tr class="align-top">
+      <td class="font-bold">${escEd(p.s.name)}</td>
+      <td>${escEd(p.r.label)}${p.s.kelasDaftar ? `<br><span class="text-[10px] text-slate-500">kode daftar ${escEd(p.s.kelasDaftar)}</span>` : ''}</td>
+      <td>${escEd(p.s.nis || '-')}</td>
+      <td>${escEd(p.s.pin || '-')}</td>
+      <td class="font-bold ${warna}">${escEd(p.status)}</td>
+      <td class="space-y-1">
+        ${!p.sudahDicek ? `<button type="button" onclick="efnGandaTandai('${rId}','${sId}')" class="block bg-emerald-600 text-white font-extrabold px-2 py-1 rounded cursor-pointer">Tandai benar</button>` : ''}
+        <button type="button" onclick="efnGandaUbah('${rId}','${sId}')" class="block bg-amber-500 text-white font-extrabold px-2 py-1 rounded cursor-pointer">Ubah</button>
+        <div class="flex gap-1"><select id="${selId}" class="border border-slate-300 rounded px-1 py-0.5 bg-white">${semuaRombel.map(rr => `<option value="${escEd(rr.id)}" ${rr.id === p.r.id ? 'selected' : ''}>${escEd(rr.label)}</option>`).join('')}</select>
+        <button type="button" onclick="efnGandaPindah('${rId}','${sId}','${selId}')" class="bg-royal text-white font-extrabold px-2 py-1 rounded cursor-pointer">Pindah</button></div>
+        <button type="button" onclick="efnGandaHapus('${rId}','${sId}')" class="block bg-red-600 text-white font-extrabold px-2 py-1 rounded cursor-pointer">Hapus</button>
+      </td></tr>`;
   }
   function efnGandaHtml(sp) {
     const grup = efnGandaKelompok(sp);
-    const pendaftar = efnPendaftarBelumDicek(sp);
+    const pendaftar = efnPendaftarSemua(sp);
     const semuaRombel = Object.values(sp.rombels);
-    if (!grup.length && !pendaftar.length) {
-      return '<div class="bg-white border border-cream-border rounded-3xl p-6"><p class="font-extrabold text-navy">Tidak ada data yang perlu dicek.</p><p class="text-xs text-slate-500 mt-1">Tidak ada nama atau NIS ganda, dan tidak ada pendaftar mandiri yang menunggu pengecekan.</p></div>';
-    }
-    const idSudahGrup = new Set();
-    grup.forEach(g => g.items.forEach(x => idSudahGrup.add(x.r.id + '|' + x.s.id)));
+    const tanpaNis = semuaRombel.reduce((n, r) => n + (r.students || []).filter(s => !cleanInputText(s.nis || '')).length, 0);
+    const perluPerhatian = pendaftar.filter(p => p.tingkat === 'red').length;
     let html = `<div class="bg-white border border-cream-border rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
       <div><h3 class="font-display font-extrabold text-lg text-navy">Pemeriksaan Siswa Ganda</h3>
-      <p class="text-xs text-navy-muted">Periksa siswa yang namanya atau NIS-nya sama, serta siswa yang mendaftar sendiri lewat kode kelas. Pindahkan ke kelas yang tepat, hapus yang salah, atau tandai sudah benar. Nilai yang dipindahkan ikut pindah.</p></div>`;
+      <p class="text-xs text-navy-muted">Periksa pendaftar mandiri yang kelasnya keliru atau namanya sama, mirip, atau NIS-nya sama dengan siswa di kelas lain. Tandai yang sudah benar, ubah datanya, pindahkan ke kelas yang tepat, atau hapus.</p></div>`;
+    if (tanpaNis) html += `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2">${tanpaNis} siswa belum punya NIS. Isi NIS lewat tombol Ubah agar deteksi NIS sama bisa bekerja.</p>`;
+    if (!grup.length && !pendaftar.length) html += '<p class="font-extrabold text-navy">Tidak ada data yang perlu dicek.</p>';
     if (pendaftar.length) {
-      html += `<div class="border border-amber-300 bg-amber-50 rounded-2xl p-4 space-y-1">
-        <p class="font-extrabold text-amber-900">Pendaftar mandiri yang perlu dicek (${pendaftar.length})</p>
-        <p class="text-xs text-amber-900">Siswa yang mendaftar sendiri. Pastikan kelasnya benar sebelum ditandai.</p>
-        ${pendaftar.map((x, i) => efnBarisSiswa(x, 'pd-' + i, true, semuaRombel, idSudahGrup.has(x.r.id + '|' + x.s.id) ? 'ada data ganda' : '')).join('')}
-      </div>`;
+      html += `<div class="border border-amber-300 bg-amber-50/40 rounded-2xl p-4 space-y-2">
+        <p class="font-extrabold text-amber-900">Pendaftar mandiri (${pendaftar.length}) • ${perluPerhatian} perlu perhatian</p>
+        <div class="overflow-x-auto"><table class="doc-table text-xs">
+          <thead><tr><th>Nama</th><th>Kelas</th><th>NIS</th><th>PIN</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody>${pendaftar.map((p, i) => efnBarisPendaftar(p, 'pd-' + i, semuaRombel)).join('')}</tbody>
+        </table></div></div>`;
     }
     grup.forEach((g, gi) => {
       html += `<div class="border border-cream-border rounded-2xl p-4 space-y-1">
         <p class="font-extrabold text-navy">${escEd(g.label)} <span class="text-xs text-slate-500">(${g.items.length} data, ${escEd(g.sebab)})</span></p>
-        ${g.items.map((x, xi) => efnBarisSiswa(x, 'gd-' + gi + '-' + xi, false, semuaRombel, '')).join('')}
+        ${g.items.map((x, xi) => efnBarisSiswa(x, 'gd-' + gi + '-' + xi, false, semuaRombel)).join('')}
       </div>`;
     });
     return html + '</div>';
   }
+  // Ubah data siswa (nama, NIS, PIN). NIS tidak boleh dipakai siswa lain di guru yang sama.
+  window.efnGandaUbah = function (rId, stId) {
+    const sp = getActiveSpace();
+    const r = sp.rombels[rId];
+    const s = r && r.students.find(x => String(x.id) === String(stId));
+    if (!s) return;
+    const nama = prompt('Nama siswa:', s.name); if (nama === null) return;
+    const nis = prompt('NIS siswa (kosongkan jika belum ada):', s.nis || ''); if (nis === null) return;
+    const pin = prompt('PIN siswa (minimal 4 angka):', s.pin || ''); if (pin === null) return;
+    const namaBaru = cleanInputText(nama), nisBaru = cleanInputText(nis), pinBaru = cleanInputText(pin);
+    if (!namaBaru) { showToast('Nama tidak boleh kosong.'); return; }
+    if (!/^\d{4,}$/.test(pinBaru)) { showToast('PIN minimal 4 angka.'); return; }
+    if (nisBaru) {
+      for (const rr of Object.values(sp.rombels)) for (const x of (rr.students || [])) {
+        if (x === s) continue;
+        if (cleanInputText(x.nis || '') === nisBaru) { showToast(`NIS ${nisBaru} sudah dipakai ${x.name} di kelas ${rr.label}.`); return; }
+      }
+    }
+    s.name = namaBaru; s.nis = nisBaru; s.pin = pinBaru;
+    persist(); renderWorkspace('siswa-ganda');
+    showToast('Data siswa diperbarui.');
+  };
   window.efnGandaTandai = function (rId, stId) {
     const sp = getActiveSpace();
     const r = sp.rombels[rId];
