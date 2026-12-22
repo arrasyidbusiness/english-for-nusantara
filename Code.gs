@@ -21,7 +21,7 @@ function getTargetSpreadsheet(rootFolder) {
   try {
     const active = SpreadsheetApp.getActiveSpreadsheet();
     if (active) return active;
-  } catch (e) {}
+  } catch (e) { }
 
   // Jika standalone script, otomatis buat/buka file Google Sheets di dalam folder Drive
   const sheetName = 'Database_English_For_Nusantara';
@@ -142,9 +142,9 @@ function syncToGoogleSheets(rootFolder, registry, allTeacherSpaces) {
         const isRemedial = /^TKA-.+-R$/.test(examKey);
         const jenisUjian = isRemedial ? 'Bank Soal Remedial TKA'
           : examKey.indexOf('TKA-') === 0 ? 'Bank Soal TKA'
-          : examKey.indexOf('STS-') === 0 ? 'Bank Soal STS'
-          : examKey.indexOf('UAS-') === 0 ? 'Bank Soal UAS/SAS'
-          : 'Bank Soal UH';
+            : examKey.indexOf('STS-') === 0 ? 'Bank Soal STS'
+              : examKey.indexOf('UAS-') === 0 ? 'Bank Soal UAS/ASAS'
+                : 'Bank Soal UH';
         const qCount = Array.isArray(ex.questions) ? ex.questions.length : 0;
         const firstQuestion = qCount > 0 ? ex.questions[0].q : '-';
 
@@ -168,8 +168,8 @@ function syncToGoogleSheets(rootFolder, registry, allTeacherSpaces) {
   const siswaHeaders = [
     'Sekolah', 'Guru Pengampu', 'Kelas/Rombel', 'Kode Kelas', 'NIS', 'Nama Siswa', 'L/P', 'PIN', 'Hadir (dari 30)'
   ].concat(tpKeys.map(k => 'UH ' + k)).concat([
-    'STS 1', 'SAS 1', 'Remedial 1', 'Katrol 1',
-    'STS 2', 'SAS 2', 'Remedial 2', 'Katrol 2',
+    'STS 1', 'ASAS 1', 'Remedial 1', 'Katrol 1',
+    'STS 2', 'ASAS 2', 'Remedial 2', 'Katrol 2',
     'Skor TKA 1', 'Skor TKA 2', 'Skor Remedial TKA', 'Pelanggaran Ujian', 'Update Terakhir'
   ]);
 
@@ -199,11 +199,11 @@ function syncToGoogleSheets(rootFolder, registry, allTeacherSpaces) {
       st.pin || '1234',
       hadirCount + '/30'
     ].concat(tpKeys.map(k => (Object.prototype.hasOwnProperty.call(scores, k) ? Number(scores[k]) : '')))
-     .concat([
-      Number(st.sts1 || 0), Number(st.sas1 || 0), Number(st.remedial1 || 0), Number(st.katrol1 || 0),
-      Number(st.sts2 || 0), Number(st.sas2 || 0), Number(st.remedial2 || 0), Number(st.katrol2 || 0),
-      tka('1'), tka('2'), tka('R'), pelanggaran, o.timestampStr
-    ]);
+      .concat([
+        Number(st.sts1 || 0), Number(st.sas1 || 0), Number(st.remedial1 || 0), Number(st.katrol1 || 0),
+        Number(st.sts2 || 0), Number(st.sas2 || 0), Number(st.remedial2 || 0), Number(st.katrol2 || 0),
+        tka('1'), tka('2'), tka('R'), pelanggaran, o.timestampStr
+      ]);
   });
 
   writeTable_(siswaSheet, siswaHeaders, studentRows);
@@ -297,6 +297,12 @@ function mergeTeacherSpace_(stored, incoming, senderRole, studentName) {
   const studentSender = senderRole === 'student';
   const result = JSON.parse(JSON.stringify(studentSender ? stored : incoming));
   if (!result.rombels) result.rombels = {};
+  // Pengaturan Premium/KKTP guru tidak boleh tertimpa salinan lama atau kosong dari perangkat lain
+  if (!studentSender) {
+    const pp = pilihPremium_(stored.premium, incoming.premium);
+    if (pp) result.premium = pp;
+    ['kktp', 'bonusRemedial'].forEach(function (k) { if (incoming[k] === undefined && stored[k] !== undefined) result[k] = stored[k]; });
+  }
   const sRombels = stored.rombels || {};
   const iRombels = incoming.rombels || {};
   const ids = {};
@@ -336,34 +342,41 @@ function mergeTeacherSpace_(stored, incoming, senderRole, studentName) {
     const merged = [];
     const used = {};
 
+    // Siswa dicocokkan berdasarkan id (bukan nama), agar dua siswa bernama sama di satu kelas tidak saling menimpa.
+    // Nama hanya dipakai bila salah satu data tidak punya id (data lama).
+    const sama = (a, b) => (a.id != null && b.id != null) ? String(a.id) === String(b.id) : normName_(a.name) === normName_(b.name);
     if (studentSender) {
       storedList.forEach(p => {
-        const key = normName_(p.name);
-        used[key] = true;
-        const inc = incomingList.filter(x => normName_(x.name) === key)[0];
-        if (inc && (!me || me === key)) merged.push(mergeStudent_(p, inc, true));
+        const inc = incomingList.filter(x => sama(x, p))[0];
+        const milikSendiri = !me || me === normName_(p.name);
+        if (inc && milikSendiri) merged.push(mergeStudent_(p, inc, true));
         else merged.push(p);
       });
       // Siswa baru yang mendaftar mandiri (belum ada di data tersimpan)
       incomingList.forEach(x => {
-        const key = normName_(x.name);
-        if (!used[key] && (!me || me === key)) merged.push(x);
+        if (!storedList.some(p => sama(p, x)) && (!me || me === normName_(x.name))) merged.push(x);
       });
     } else {
       incomingList.forEach(x => {
-        const key = normName_(x.name);
-        used[key] = true;
-        const old = storedList.filter(p => normName_(p.name) === key)[0];
+        const old = storedList.filter(p => sama(p, x))[0];
         merged.push(old ? mergeStudent_(old, x, false) : x);
       });
       // Siswa yang hanya ada di data tersimpan (mis. mendaftar mandiri dari perangkat lain)
       storedList.forEach(p => {
-        if (!used[normName_(p.name)]) merged.push(p);
+        if (!incomingList.some(x => sama(x, p))) merged.push(p);
       });
     }
+    // Tombstone siswa: siswa yang dihapus/dipindahkan guru tidak boleh kembali dari salinan lama.
+    // Siswa dianggap dibuat ulang hanya bila dibuatAt-nya lebih baru daripada waktu hapus.
+    const tombSiswa = Object.assign({}, sr.studentHapus || {});
+    if (!studentSender) {
+      Object.keys(ir.studentHapus || {}).forEach(k => { tombSiswa[k] = Math.max(tombSiswa[k] || 0, ir.studentHapus[k] || 0); });
+      incomingList.forEach(x => { if (tombSiswa[x.id] && (x.dibuatAt || 0) > tombSiswa[x.id]) delete tombSiswa[x.id]; });
+    }
+    const hasilSiswa = merged.filter(x => !tombSiswa[x.id]);
     const dasar = Object.assign({}, studentSender ? sr : Object.assign({}, sr, ir));
     if (!studentSender) efnGabungData(dasar, sr);
-    result.rombels[rId] = Object.assign({}, dasar, { students: merged });
+    result.rombels[rId] = Object.assign({}, dasar, { students: hasilSiswa, studentHapus: tombSiswa });
   });
   return result;
 }
@@ -405,7 +418,7 @@ function loadAllTeacherSpacesMap(rootFolder) {
         if (parsed && parsed.teacherKey && parsed.teacherSpace) {
           map[parsed.teacherKey] = parsed.teacherSpace;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
   return map;
@@ -458,7 +471,7 @@ function waHasil_(res) {
   const code = res.getResponseCode();
   const text = String(res.getContentText());
   let j = null;
-  try { j = JSON.parse(text); } catch (e) {}
+  try { j = JSON.parse(text); } catch (e) { }
   const ok = code >= 200 && code < 300 && !(j && j.status === false);
   const detail = (j && (j.reason || j.detail)) ? String(j.reason || j.detail) : text.slice(0, 200);
   return { ok: ok, detail: detail, json: j };
@@ -1037,7 +1050,7 @@ function buatBackup_(root, label, simpan) {
   while (it.hasNext()) {
     const f = it.next(), n = f.getName();
     if (n === 'master_registry.json' || (n.indexOf('teacher_') === 0 && n.slice(-5) === '.json')) {
-      try { files[n] = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) {}
+      try { files[n] = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { }
     }
   }
   const stamp = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd_HHmmss');
@@ -1135,7 +1148,24 @@ function doPost(e) {
     if (bk) return jsonResponse(bk);
     const lisensi = lisensiAksi_(action, body, root);
     if (lisensi) return jsonResponse(lisensi);
-
+// Cek status koneksi Supabase untuk sinyal/notifikasi di aplikasi
+  if (action === 'pingSupabase') {
+    try {
+      const res = supabaseRequest_('get', 'teachers?select=email&limit=1');
+      return jsonResponse({
+        status: res.ok ? 'ok' : 'error',
+        supabaseConnected: !!res.ok,
+        code: res.code,
+        waktu: new Date().toISOString()
+      });
+    } catch (err) {
+      return jsonResponse({
+        status: 'error',
+        supabaseConnected: false,
+        detail: String(err)
+      });
+    }
+  }
     // 1. Simpan Backup Ruang Guru (digabung dengan data tersimpan) + Tulis Otomatis ke Google Sheets
     if (action === 'syncTeacherDriveBackup') {
       const email = String(body.email || '').trim().toLowerCase();
@@ -1174,7 +1204,17 @@ function doPost(e) {
         permissions: saved && saved.permissions ? saved.permissions : undefined,
         updatedAt: new Date().toISOString()
       });
-
+try {
+    backupTeacherSpaceKeSupabase_(
+      email,
+      mergedSpace,
+      (mergedSpace && mergedSpace.version) ? mergedSpace.version : 1,
+      lisensiSimpan,
+      (saved && saved.permissions) ? saved.permissions : {}
+    );
+  } catch (sbErr) {
+    console.error('Gagal backup ke Supabase: ' + sbErr);
+  }
       const registry = readJsonFile(root, 'master_registry.json', { teachers: [], tokens: [], classIndex: {} });
       if (!registry.teachers) registry.teachers = [];
       if (!registry.classIndex) registry.classIndex = {};
@@ -1199,7 +1239,7 @@ function doPost(e) {
 
       // Data sudah tersimpan: kunci dilepas sekarang, agar pengiriman siswa lain tidak menunggu
       // pekerjaan berat (Sheets & WA) di bawah. Sheets akan ditulis ulang pada sinkron guru berikutnya.
-      if (lock) { try { lock.releaseLock(); } catch (x) {} lock = null; }
+      if (lock) { try { lock.releaseLock(); } catch (x) { } lock = null; }
       if (senderRole === 'student') return jsonResponse({ status: 'ok', fileUrl: fileUrl });
 
       // Tulis ke Google Sheets (semua tab) dari data yang sudah digabung (hanya dari sinkron guru)
@@ -1256,6 +1296,7 @@ function doPost(e) {
       if (!st || String(st.pin) !== String(body.pin)) return jsonResponse({ status: 'error', message: 'Data siswa tidak cocok' });
       const sem = String(body.sem || '');
       if (((st.premium || {})[sem] || {}).aktif) return jsonResponse({ status: 'error', message: 'Premium semester ini sudah aktif' });
+      if ((saved.teacherSpace.premium || {}).tampilkan === false) return jsonResponse({ status: 'error', message: 'Pemesanan Premium belum dibuka guru' });
       if (st.premiumPesanan && st.premiumPesanan.sem === sem && st.premiumPesanan.status === 'MENUNGGU') return jsonResponse({ status: 'ok', pesanan: st.premiumPesanan });
       st.premiumPesanan = { code: kodeAcak_('PRM'), sem: sem, status: 'MENUNGGU', tgl: Date.now(), harga: String(((saved.teacherSpace.premium || {}).harga) || '') };
       writeJsonFile(root, nama, saved);
@@ -1350,7 +1391,7 @@ function doPost(e) {
     return jsonResponse({ status: 'error', message: String(err) });
   } finally {
     if (lock) {
-      try { lock.releaseLock(); } catch (x) {}
+      try { lock.releaseLock(); } catch (x) { }
     }
   }
 }
@@ -1363,22 +1404,22 @@ function jsonResponse(obj) {
 
 
 function efnKosong(k, v) {
-    if (!v) return true;
-    if (k === 'erapor') return !v.rows;
-    if (k === 'hitung') return !Object.keys(v.data || {}).length;
-    const isi = a => a && (Object.keys(a.data || {}).length || Object.keys((a.es && a.es.data) || {}).length);
-    return !isi(v) && !Object.values(v.per || {}).some(isi);
+  if (!v) return true;
+  if (k === 'erapor') return !v.rows;
+  if (k === 'hitung') return !Object.keys(v.data || {}).length;
+  const isi = a => a && (Object.keys(a.data || {}).length || Object.keys((a.es && a.es.data) || {}).length);
+  return !isi(v) && !Object.values(v.per || {}).some(isi);
 }
 // Salin data olahan dari "lain" ke "r" bila lebih baru, atau bila "r" belum pernah diisi
 function efnGabungData(r, lain) {
-    ['erapor', 'hitung', 'analisis'].forEach(function (k) {
-        if (!lain || !lain[k]) return;
-        const a = (r._at && r._at[k]) || 0, b = (lain._at && lain._at[k]) || 0;
-        if (!r[k] || b > a || (a <= 1 && efnKosong(k, r[k]) && !efnKosong(k, lain[k]))) {
-            r[k] = lain[k]; r._at = Object.assign({}, r._at); r._at[k] = b;
-            if (r._sig) delete r._sig[k];
-        }
-    });
+  ['erapor', 'hitung', 'analisis'].forEach(function (k) {
+    if (!lain || !lain[k]) return;
+    const a = (r._at && r._at[k]) || 0, b = (lain._at && lain._at[k]) || 0;
+    if (!r[k] || b > a || (a <= 1 && efnKosong(k, r[k]) && !efnKosong(k, lain[k]))) {
+      r[k] = lain[k]; r._at = Object.assign({}, r._at); r._at[k] = b;
+      if (r._sig) delete r._sig[k];
+    }
+  });
 }
 
 // Premium siswa: pesanan yang sudah diproses guru tidak boleh ditimpa data lama; status per semester dipilih yang terbaru
@@ -1424,6 +1465,132 @@ function premiumOtomatis_(sp) {
       st._ts = st._ts || {}; st._ts.premium = Date.now();
       n++;
     });
+
   });
   return n;
+}
+
+// Pilih pengaturan Premium yang benar: yang terbaru menang; salinan kosong/lama tidak pernah menimpa yang sudah terisi
+function pilihPremium_(a, b) {
+  if (!a) return b; if (!b) return a;
+  const kosong = function (p) { return !(String(p.info || '').trim() || String(p.harga || '').trim() || String(p.akses || '').trim() || String(p.wa || '').trim() || String(p.qris || '').trim()); };
+  const ka = kosong(a), kb = kosong(b), ta = a.at || 0, tb = b.at || 0;
+  if (ka && !kb) return b;
+  if (kb && !ka && !(tb > ta)) return a;
+  return tb >= ta ? b : a;
+}
+// === INTEGRASI BACKUP SUPABASE (EFN) ===
+function supabaseRequest_(method, path, payloadObj, extraHeaders) {
+  const props = PropertiesService.getScriptProperties();
+  const baseUrl = props.getProperty('SUPABASE_URL');
+  const serviceKey = props.getProperty('SUPABASE_SERVICE_KEY');
+  if (!baseUrl || !serviceKey) {
+    return { ok: false, detail: 'SUPABASE_URL atau SUPABASE_SERVICE_KEY belum diatur di Script Properties.' };
+  }
+
+  const url = baseUrl.replace(/\/$/, '') + '/rest/v1/' + path;
+  const headers = Object.assign({
+    apikey: serviceKey,
+    Authorization: 'Bearer ' + serviceKey
+  }, extraHeaders || {});
+
+  const options = {
+    method: method,
+    contentType: 'application/json',
+    headers: headers,
+    muteHttpExceptions: true
+  };
+  if (payloadObj !== undefined && payloadObj !== null) {
+    options.payload = JSON.stringify(payloadObj);
+  }
+
+  try {
+    const res = UrlFetchApp.fetch(url, options);
+    const code = res.getResponseCode();
+    const text = res.getContentText();
+    return { ok: code >= 200 && code < 300, code: code, text: text };
+  } catch (e) {
+    return { ok: false, detail: String(e) };
+  }
+}
+
+function backupTeacherSpaceKeSupabase_(email, mergedSpace, version) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: false, detail: 'Email kosong' };
+
+  return supabaseRequest_(
+    'post',
+    'teacher_spaces?on_conflict=email',
+    {
+      email: cleanEmail,
+      space: mergedSpace || {},
+      version: Number(version || 1),
+      updated_at: new Date().toISOString()
+    },
+    { Prefer: 'resolution=merge-duplicates,return=minimal' }
+  );
+}
+
+// Fungsi opsional untuk menarik kembali data guru dari Supabase jika Drive bermasalah
+function pullTeacherSpaceDariSupabase_(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const res = supabaseRequest_(
+    'get',
+    'teacher_spaces?email=eq.' + encodeURIComponent(cleanEmail) + '&select=*'
+  );
+  if (!res.ok) return null;
+  try {
+    const rows = JSON.parse(res.text);
+    return rows && rows.length ? rows[0] : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function backupTeacherKeSupabase_(email, recordObj, permissionsObj) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: false, detail: 'Email kosong' };
+
+  return supabaseRequest_(
+    'post',
+    'teachers?on_conflict=email',
+    {
+      email: cleanEmail,
+      record: recordObj || {},
+      permissions: permissionsObj || {},
+      deleted: false
+    },
+    { Prefer: 'resolution=merge-duplicates,return=minimal' }
+  );
+}
+
+function backupTeacherSpaceKeSupabase_(email, mergedSpace, version, recordObj, permissionsObj) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: false, detail: 'Email kosong' };
+
+  const resTeacher = backupTeacherKeSupabase_(cleanEmail, recordObj, permissionsObj);
+  if (!resTeacher.ok) return resTeacher;
+
+  return supabaseRequest_(
+    'post',
+    'teacher_spaces?on_conflict=email',
+    {
+      email: cleanEmail,
+      space: mergedSpace || {},
+      version: Number(version || 1),
+      updated_at: new Date().toISOString()
+    },
+    { Prefer: 'resolution=merge-duplicates,return=minimal' }
+  );
+}
+
+function tesKoneksiSupabase() {
+  const hasil = backupTeacherSpaceKeSupabase_(
+    'tes.koneksi@efn.sch.id',
+    { info: 'Tes koneksi backup EFN berhasil!', waktu: new Date().toISOString() },
+    1,
+    { nama: 'Guru Tes Koneksi', status: 'aktif' },
+    {}
+  );
+  console.log(JSON.stringify(hasil));
 }

@@ -456,6 +456,10 @@
                                 <label class="block text-xs font-bold text-navy mb-1">PIN Siswa *</label>
                                 <input type="password" id="login-st-pin" required placeholder="1234" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm bg-white focus:outline-royal">
                             </div>
+                            <div id="login-st-nis-wrap" class="hidden">
+                                <label class="block text-xs font-bold text-navy mb-1">NIS Anda <span class="text-slate-400 font-normal">(isi jika diminta)</span></label>
+                                <input type="text" id="login-st-nis" inputmode="numeric" placeholder="Nomor Induk Siswa" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm bg-white">
+                            </div>
                             <button type="submit" id="btn-st-login" class="w-full bg-royal hover:bg-royal-hover text-white font-display font-extrabold text-sm py-3.5 rounded-2xl shadow-md transition cursor-pointer flex items-center justify-center gap-2 mt-2">
                                 <span>Masuk ke Ruang Siswa</span>
                                 <i data-lucide="arrow-right" class="w-4 h-4"></i>
@@ -464,16 +468,16 @@
 
                         <form id="form-student-reg" onsubmit="handleStudentRegister(event)" class="hidden space-y-3">
                             <div>
-                                <label class="block text-xs font-bold text-navy mb-1">Kode Kelas dari Guru <span class="text-slate-400 font-normal">(Opsional)</span></label>
-                                <input type="text" id="reg-st-code" placeholder="Contoh: EFN-IXA26" class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs uppercase font-bold text-royal bg-cream-soft">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-navy mb-1">Pilih Rombel Kelas *</label>
-                                <select id="reg-st-rombel" class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold bg-white"></select>
+                                <label class="block text-xs font-bold text-navy mb-1">Kode Kelas dari Guru <span class="text-red-600 font-bold">*</span></label>
+                                <input type="text" id="reg-st-code" required placeholder="Contoh: EFN-IXA26" class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs uppercase font-bold text-royal bg-cream-soft">
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-navy mb-1">Nama Lengkap Siswa *</label>
                                 <input type="text" id="reg-st-name" required placeholder="Nama lengkap sesuai absen..." class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-navy mb-1">NIS (Nomor Induk Siswa) *</label>
+                                <input type="text" id="reg-st-nis" required inputmode="numeric" placeholder="Sesuai kartu/absen" class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs">
                             </div>
                             <div class="grid grid-cols-2 gap-2.5">
                                 <div>
@@ -485,7 +489,7 @@
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-navy mb-1">Buat PIN *</label>
-                                    <input type="text" id="reg-st-pin" required value="1234" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
+                                    <input type="password" id="reg-st-pin" required placeholder="Minimal 4 angka, bukan 1234" value="" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
                                 </div>
                             </div>
                             <button type="submit" class="w-full bg-mint hover:bg-green-700 text-white font-display font-extrabold text-sm py-3 rounded-2xl shadow-md cursor-pointer">
@@ -9086,7 +9090,7 @@ function pdfJadwalGuru(grid, kode) {
                                 efnGabungData(localSp.rombels[rId], cloudR);
                                 const localList = localSp.rombels[rId].students || [];
                                 (cloudR.students || []).forEach(cs => {
-                                    const existingIdx = localList.findIndex(ls => normalizeStr(ls.name) === normalizeStr(cs.name));
+                                    const existingIdx = localList.findIndex(ls => (ls.id != null && cs.id != null) ? String(ls.id) === String(cs.id) : normalizeStr(ls.name) === normalizeStr(cs.name));
                                     if (existingIdx === -1) {
                                         localList.push(cs);
                                     } else {
@@ -9147,7 +9151,7 @@ function pdfJadwalGuru(grid, kode) {
                                 efnGabungData(localSp.rombels[rId], cloudR);
                                 const localList = localSp.rombels[rId].students || [];
                                 (cloudR.students || []).forEach(cs => {
-                                    const existingIdx = localList.findIndex(ls => normalizeStr(ls.name) === normalizeStr(cs.name));
+                                    const existingIdx = localList.findIndex(ls => (ls.id != null && cs.id != null) ? String(ls.id) === String(cs.id) : normalizeStr(ls.name) === normalizeStr(cs.name));
                                     if (existingIdx === -1) {
                                         localList.push(cs);
                                     } else {
@@ -11591,6 +11595,185 @@ async function cekKoneksiSupabase() {
 }
 
 window.addEventListener('DOMContentLoaded', cekKoneksiSupabase);
+</script>
+<script id="efn-identitas-siswa">
+// ===== Identitas siswa: login tepat (+NIS bila perlu), pendaftaran terkunci, pemeriksaan siswa ganda =====
+(function () {
+  // 1) Pencocokan login: nama dan PIN harus sama persis (tanpa pencocokan mirip); NIS dipakai bila ada lebih dari satu
+  window.efnCariSiswa = function (nameNorm, pinInput, classCode, nisInput) {
+    const semua = [];
+    for (const [tKey, sp] of Object.entries(state.teacherSpaces)) {
+      const allowed = getAllowedGrades(sp);
+      for (const r of Object.values(sp.rombels)) {
+        if (!allowed.includes(r.grade)) continue;
+        if (classCode && cleanInputText(r.classCode).toUpperCase() !== classCode) continue;
+        (r.students || []).forEach(s => semua.push({ foundTeacherKey: tKey, foundRombel: r, foundStudent: s,
+          n: normalizeStr(s.name), pinOk: cleanInputText(s.pin) === pinInput, nis: cleanInputText(s.nis || '') }));
+      }
+    }
+    let tepat = semua.filter(x => x.n === nameNorm && x.pinOk);
+    if (tepat.length > 1 && nisInput) tepat = tepat.filter(x => x.nis === nisInput);
+    if (tepat.length === 1) return { hasil: tepat[0] };
+    if (tepat.length > 1) return { ambigu: true };
+    return { namaAda: semua.some(x => x.n === nameNorm), pinSalah: semua.some(x => x.n === nameNorm && !x.pinOk) };
+  };
+
+  // 2) Login: wajib kode kelas; bila nama & PIN sama di lebih dari satu siswa, minta NIS
+  window.handleStudentLogin = async function (e) {
+    e.preventDefault();
+    const classCode = cleanInputText(document.getElementById('login-st-code').value).toUpperCase();
+    const nameNorm = normalizeStr(document.getElementById('login-st-name').value);
+    const pinInput = cleanInputText(document.getElementById('login-st-pin').value);
+    const nisInput = cleanInputText(document.getElementById('login-st-nis')?.value || '');
+    if (!classCode) { showToast('Isi Kode Kelas dari guru untuk masuk.'); return; }
+    let c = efnCariSiswa(nameNorm, pinInput, classCode, nisInput);
+    if (!c.hasil && !c.ambigu && getGasUrl()) {
+      showToast('Mencari data kelas dari Cloud...');
+      await pullClassByCodeFromCloud(classCode);
+      c = efnCariSiswa(nameNorm, pinInput, classCode, nisInput);
+    }
+    if (c.ambigu) {
+      document.getElementById('login-st-nis-wrap').classList.remove('hidden');
+      document.getElementById('login-st-nis').focus();
+      showToast('Ada lebih dari satu siswa dengan nama & PIN ini di kelas ini. Isi NIS Anda.');
+      return;
+    }
+    if (!c.hasil) {
+      showToast(c.pinSalah ? 'PIN salah. Cek PIN Anda atau tanya guru.' : 'Nama tidak ditemukan di kelas ini. Cek ejaan sesuai daftar dari guru.');
+      return;
+    }
+    const { foundTeacherKey, foundRombel, foundStudent } = c.hasil;
+    const sp = state.teacherSpaces[foundTeacherKey];
+    ensureTkaBanksInSpace(sp);
+    sp.activeGrade = foundRombel.grade; sp.activeRombelId = foundRombel.id;
+    state.auth = { role: 'student', teacherKey: foundTeacherKey, studentId: foundStudent.id, rombelId: foundRombel.id };
+    state.studentUI.tab = 'beranda';
+    state.studentUI.activeChapterCode = getFilteredTps(sp, foundRombel.grade, sp.activeSemester)[0]?.code || '';
+    persist(true); renderApp();
+    showToast(`Selamat belajar, ${foundStudent.name}!`);
+    setTimeout(() => { try { refreshStudentFromCloud(); } catch (e2) {} }, 400);
+  };
+
+  // 3) Pendaftaran: kode kelas wajib (tanpa pilih dari daftar), NIS wajib, PIN pribadi, dan nama/NIS tidak boleh ada di kelas guru itu
+  window.handleStudentRegister = async function (e) {
+    e.preventDefault();
+    const codeInput = cleanInputText(document.getElementById('reg-st-code').value).toUpperCase();
+    const fullName = cleanInputText(document.getElementById('reg-st-name').value);
+    const nis = cleanInputText(document.getElementById('reg-st-nis').value);
+    const gender = document.getElementById('reg-st-gender').value;
+    const pin = cleanInputText(document.getElementById('reg-st-pin').value);
+    if (!fullName) return;
+    if (!codeInput) { showToast('Isi Kode Kelas dari guru. Pendaftaran tidak bisa memilih kelas dari daftar.'); return; }
+    if (!nis) { showToast('NIS wajib diisi.'); return; }
+    if (!/^\d{4,}$/.test(pin) || pin === '1234') { showToast('Buat PIN pribadi minimal 4 angka (jangan 1234).'); return; }
+    if (!getGasUrl()) { showToast('Pendaftaran perlu koneksi internet untuk memeriksa data kelas.'); return; }
+    showToast('Memeriksa data kelas...');
+    await pullClassByCodeFromCloud(codeInput);
+    let tKey = null, r = null;
+    for (const [k, sp0] of Object.entries(state.teacherSpaces)) {
+      const f = Object.values(sp0.rombels).find(x => cleanInputText(x.classCode).toUpperCase() === codeInput);
+      if (f) { tKey = k; r = f; break; }
+    }
+    if (!r) { showToast('Kode Kelas tidak ditemukan. Pastikan kode dari guru benar.'); return; }
+    const sp = state.teacherSpaces[tKey];
+    const nameNorm = normalizeStr(fullName);
+    for (const rr of Object.values(sp.rombels)) {
+      for (const s of (rr.students || [])) {
+        if (normalizeStr(s.name) === nameNorm) {
+          showToast(rr.id === r.id ? 'Nama ini sudah terdaftar di kelas ini. Silakan Masuk.' : `Nama ini sudah terdaftar di kelas ${rr.label}. Jika itu Anda, hubungi guru.`);
+          return;
+        }
+        if (cleanInputText(s.nis || '') === nis) {
+          showToast(`NIS ${nis} sudah terdaftar di kelas ${rr.label}. Hubungi guru jika ini keliru.`);
+          return;
+        }
+      }
+    }
+    const newSt = { id: ts(), name: fullName, gender, pin, nis, dibuatAt: Date.now(), att: Array(30).fill('H'),
+      scores: {}, sts1: 0, sas1: 0, sts2: 0, sas2: 0, completedChapters: [], lkpdSubmissions: {}, examResults: {} };
+    r.students.push(newSt);
+    ensureTkaBanksInSpace(sp);
+    sp.activeGrade = r.grade; sp.activeRombelId = r.id;
+    state.auth = { role: 'student', teacherKey: tKey, studentId: newSt.id, rombelId: r.id };
+    state.studentUI.tab = 'beranda';
+    state.studentUI.activeChapterCode = getFilteredTps(sp, r.grade, sp.activeSemester)[0]?.code || '';
+    persist(true);
+    await syncTeacherToCloud(true);
+    renderApp();
+    showToast(`Pendaftaran berhasil! Selamat datang, ${fullName}.`);
+  };
+
+  // 4) Pemeriksaan siswa ganda (guru): kelompok siswa dengan nama sama di kelas mana pun
+  function efnHitungNilai(s) {
+    return Object.keys(s.scores || {}).length + Object.keys(s.examResults || {}).length;
+  }
+  function efnGandaKelompok(sp) {
+    const peta = new Map();
+    Object.values(sp.rombels).forEach(r => (r.students || []).forEach(s => {
+      const k = normalizeStr(s.name);
+      if (!peta.has(k)) peta.set(k, []);
+      peta.get(k).push({ r, s });
+    }));
+    return [...peta.entries()].filter(([, v]) => v.length > 1).map(([k, v]) => ({ label: v[0].s.name, items: v }));
+  }
+  function efnGandaHtml(sp) {
+    const kelompok = efnGandaKelompok(sp);
+    if (!kelompok.length) return '<div class="bg-white border border-cream-border rounded-3xl p-6"><p class="font-extrabold text-navy">Tidak ada siswa ganda.</p><p class="text-xs text-slate-500 mt-1">Setiap nama siswa hanya muncul satu kali di semua kelas Anda.</p></div>';
+    const semuaRombel = Object.values(sp.rombels);
+    return `<div class="bg-white border border-cream-border rounded-3xl p-5 sm:p-7 shadow-sm space-y-4">
+      <div><h3 class="font-display font-extrabold text-lg text-navy">Pemeriksaan Siswa Ganda</h3>
+      <p class="text-xs text-navy-muted">Nama yang sama muncul lebih dari sekali. Tentukan mana yang benar: pindahkan ke kelas yang tepat, atau hapus yang salah. Data nilai yang dipindahkan ikut pindah.</p></div>
+      ${kelompok.map((g, gi) => `<div class="border border-cream-border rounded-2xl p-4 space-y-2">
+        <p class="font-extrabold text-navy">${escEd(g.label)} <span class="text-xs text-slate-500">(${g.items.length} data)</span></p>
+        ${g.items.map((x, xi) => `<div class="flex flex-wrap gap-2 items-center text-xs py-2 border-t">
+          <span>Kelas <strong>${escEd(x.r.label)}</strong> • NIS ${escEd(x.s.nis || '-')} • PIN ${escEd(x.s.pin || '-')} • Nilai terisi: ${efnHitungNilai(x.s)}</span>
+          <select id="gd-${gi}-${xi}" class="border border-slate-300 rounded-lg px-2 py-1 bg-white">${semuaRombel.map(rr => `<option value="${escEd(rr.id)}" ${rr.id === x.r.id ? 'selected' : ''}>${escEd(rr.label)}</option>`).join('')}</select>
+          <button type="button" onclick="efnGandaPindah('${escEd(x.r.id)}','${escEd(String(x.s.id))}','gd-${gi}-${xi}')" class="bg-royal text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Pindahkan</button>
+          <button type="button" onclick="efnGandaHapus('${escEd(x.r.id)}','${escEd(String(x.s.id))}')" class="bg-red-600 text-white font-extrabold px-3 py-1.5 rounded-lg cursor-pointer">Hapus</button>
+        </div>`).join('')}
+      </div>`).join('')}
+    </div>`;
+  }
+  window.efnGandaHapus = function (rId, stId) {
+    const sp = getActiveSpace();
+    const r = sp.rombels[rId];
+    if (!r || !confirm('Hapus data siswa ini? Nilainya ikut terhapus.')) return;
+    r.students = r.students.filter(s => String(s.id) !== String(stId));
+    r.studentHapus = Object.assign({}, r.studentHapus || {}, { [stId]: Date.now() });
+    persist(); renderWorkspace('siswa-ganda');
+  };
+  window.efnGandaPindah = function (rFrom, stId, selId) {
+    const sp = getActiveSpace();
+    const dari = sp.rombels[rFrom];
+    const toId = document.getElementById(selId).value;
+    if (toId === rFrom) { showToast('Pilih kelas tujuan yang berbeda.'); return; }
+    const ke = sp.rombels[toId];
+    const st = dari && dari.students.find(s => String(s.id) === String(stId));
+    if (!st || !ke) return;
+    if (ke.students.some(s => normalizeStr(s.name) === normalizeStr(st.name))) {
+      showToast('Kelas tujuan sudah punya siswa dengan nama ini. Hapus salah satunya dulu.');
+      return;
+    }
+    dari.students = dari.students.filter(s => s !== st);
+    dari.studentHapus = Object.assign({}, dari.studentHapus || {}, { [stId]: Date.now() });
+    if (ke.studentHapus) delete ke.studentHapus[stId];
+    ke.students.push(Object.assign({}, st, { dibuatAt: Date.now() }));
+    persist(); renderWorkspace('siswa-ganda');
+    showToast(`${st.name} dipindahkan ke kelas ${ke.label}.`);
+  };
+  window.efnGandaHtml = efnGandaHtml;
+  window.efnGandaHtml = efnGandaHtml;
+  if (!TEACHER_MODULES.some(m => m.id === 'siswa-ganda')) TEACHER_MODULES.push({ id: 'siswa-ganda', title: 'Pemeriksaan Siswa Ganda', featured: false });
+  const efnRenderAsliSiswa = window.renderWorkspace;
+  window.renderWorkspace = function (id) {
+    const x = efnRenderAsliSiswa.apply(this, arguments);
+    if (id === 'siswa-ganda') {
+      const el = document.getElementById('doc-module-body');
+      if (el) el.innerHTML = efnGandaHtml(getActiveSpace());
+    }
+    return x;
+  };
+})();
 </script>
 </body>
 </html>
